@@ -90,9 +90,9 @@ See [SECURITY.md](./SECURITY.md) for the full security policy and responsible di
    ```bash
    cp .env.example .env
    ```
-2. Build and start the container:
+2. Pull the pre-built image from GHCR and start the container (or pass `--build` to compile locally):
    ```bash
-   docker compose up -d --build
+   docker compose pull && docker compose up -d
    ```
 
 The `apamaumu-app` container runs as a non-root user (`uid 1000`) with `mem_limit: 512m`, `cpus: "0.75"`, and a `100m` tmpfs mount at `/tmp/apamaumu`.

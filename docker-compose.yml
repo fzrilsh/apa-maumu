@@ -1,5 +1,6 @@
 services:
   apamaumu-app:
+    image: ghcr.io/fzrilsh/apa-maumu:latest
     build:
       context: .
       dockerfile: Dockerfile
