@@ -8,4 +8,9 @@ export {
 export { compressFile } from './compressEngine';
 export { extractTextFromFile } from './extractEngine';
 export { processPasPhoto } from './pasPhotoEngine';
-export { buildCvDocuments, renderCvPdfAndDocx } from './cvEngine';
+export {
+  buildCvDocuments,
+  extractCvSourceText,
+  renderCvPdfAndDocx,
+  type CvSourceExtractResult
+} from './cvEngine';

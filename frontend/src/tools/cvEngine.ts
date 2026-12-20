@@ -1,3 +1,6 @@
+import JSZip from 'jszip';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import {
   AlignmentType,
@@ -8,7 +11,19 @@ import {
   TextRun
 } from 'docx';
 import { requestCvPolish } from '../lib/api';
+import { extractTextFromFile } from './extractEngine';
 import type { CvBuildResult, CvInputPayload, CvStructuredData } from '../types/tools';
+
+const CV_SOURCE_MAX_CHARS = 8500;
+const CV_PDF_MAX_PAGES = 6;
+let cvPdfWorkerReady = false;
+
+function ensureCvPdfWorker(): void {
+  if (!cvPdfWorkerReady && typeof window !== 'undefined') {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+    cvPdfWorkerReady = true;
+  }
+}
 
 const A4_WIDTH = 595.28;
 const A4_HEIGHT = 841.89;
@@ -585,12 +600,238 @@ export async function renderCvPdfAndDocx(
   };
 }
 
+export interface CvSourceExtractResult {
+  text: string;
+  sourceType: 'pdf' | 'docx' | 'text' | 'image';
+  pageCount?: number;
+}
+
+function decodeXmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) =>
+      String.fromCodePoint(parseInt(hex, 16))
+    )
+    .replace(/&#(\d+);/g, (_m, dec: string) =>
+      String.fromCodePoint(parseInt(dec, 10))
+    );
+}
+
+function normalizeExtractedCvText(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, CV_SOURCE_MAX_CHARS)
+    .trim();
+}
+
+function stripBasicRtf(raw: string): string {
+  let cleaned = raw
+    .replace(/\{\\\*[^{}]*\}/g, '')
+    .replace(/\\par[d]?\b/g, '\n')
+    .replace(/\\line\b/g, '\n')
+    .replace(/\\tab\b/g, '\t')
+    .replace(/\\'([0-9a-fA-F]{2})/g, (_m, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16))
+    )
+    .replace(/\\[a-zA-Z]+-?\d* ?/g, '')
+    .replace(/[{}]/g, '');
+  return cleaned;
+}
+
+function extractTextFromDocxXml(documentXml: string): string {
+  const paragraphMatches = documentXml.match(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g);
+  if (!paragraphMatches) {
+    return '';
+  }
+
+  const lines: string[] = [];
+  for (const paraXml of paragraphMatches) {
+    const withBreaks = paraXml
+      .replace(/<w:tab\s*\/>/g, '\t')
+      .replace(/<w:(?:br|cr)(?:\s[^>]*)?\/>/g, '\n');
+
+    const textParts: string[] = [];
+    const textRegex = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g;
+    let match: RegExpExecArray | null;
+    while ((match = textRegex.exec(withBreaks)) !== null) {
+      textParts.push(decodeXmlEntities(match[1]));
+    }
+
+    const line = textParts.join('').trim();
+    if (line) {
+      lines.push(line);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export async function extractCvSourceText(
+  file: File,
+  onProgress?: (label: string) => void
+): Promise<CvSourceExtractResult> {
+  const name = file.name || '';
+  const lower = name.toLowerCase();
+
+  const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+  const isDocx =
+    lower.endsWith('.docx') ||
+    file.type ===
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const isLegacyDoc = lower.endsWith('.doc') || file.type === 'application/msword';
+  const isImage =
+    file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(lower);
+  const isRtf = lower.endsWith('.rtf') || file.type === 'application/rtf';
+  const isPlainText =
+    isRtf ||
+    file.type.startsWith('text/') ||
+    /\.(txt|md|markdown|csv)$/i.test(lower);
+
+  if (isLegacyDoc) {
+    throw new Error(
+      'Format .doc lama belum didukung. Simpan ulang CV sebagai .docx atau PDF lalu unggah lagi ya.'
+    );
+  }
+
+  if (isPdf) {
+    onProgress?.('Lagi membaca isi file PDF...');
+    ensureCvPdfWorker();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let pdf: Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']>;
+    try {
+      pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+    } catch {
+      throw new Error('File PDF ini terkunci kata sandi atau rusak. Periksa dulu ya.');
+    }
+
+    let pageCount = 0;
+    const pageTexts: string[] = [];
+    try {
+      pageCount = pdf.numPages;
+      const limit = Math.min(pageCount, CV_PDF_MAX_PAGES);
+      for (let i = 1; i <= limit; i++) {
+        onProgress?.(`Membaca halaman ${i} dari ${limit}...`);
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        const parts: string[] = [];
+        for (const item of content.items) {
+          if ('str' in item && typeof item.str === 'string') {
+            parts.push(item.str);
+            parts.push('hasEOL' in item && item.hasEOL ? '\n' : ' ');
+          }
+        }
+        const pageStr = parts.join('').trim();
+        if (pageStr) {
+          pageTexts.push(pageStr);
+        }
+      }
+    } finally {
+      await pdf.destroy();
+    }
+
+    const selectableText = normalizeExtractedCvText(pageTexts.join('\n\n'));
+    if (selectableText.replace(/\s+/g, '').length >= 40) {
+      return {
+        text: selectableText,
+        sourceType: 'pdf',
+        pageCount
+      };
+    }
+
+    // Scanned PDF fallback via on-device OCR
+    onProgress?.('PDF ini berupa gambar pindaian, lagi membaca teksnya...');
+    const ocrResult = await extractTextFromFile(file, (_pct, statusLabel) => {
+      onProgress?.(statusLabel);
+    });
+    const ocrText = normalizeExtractedCvText(ocrResult.text);
+    if (!ocrText) {
+      throw new Error('Teks CV tidak terbaca dari file PDF ini. Coba unggah file lain ya.');
+    }
+    return {
+      text: ocrText,
+      sourceType: 'pdf',
+      pageCount
+    };
+  }
+
+  if (isDocx) {
+    onProgress?.('Lagi membaca isi file Word...');
+    let zip: JSZip;
+    try {
+      zip = await JSZip.loadAsync(await file.arrayBuffer());
+    } catch {
+      throw new Error('File .docx ini rusak atau bukan dokumen Word yang valid.');
+    }
+
+    const docFile = zip.file('word/document.xml');
+    if (!docFile) {
+      throw new Error('Isi dokumen Word (.docx) tidak ditemukan.');
+    }
+
+    const docXml = await docFile.async('string');
+    const text = normalizeExtractedCvText(extractTextFromDocxXml(docXml));
+    if (!text) {
+      throw new Error('Dokumen Word ini kosong atau tidak berisi teks yang bisa dibaca.');
+    }
+    return {
+      text,
+      sourceType: 'docx'
+    };
+  }
+
+  if (isPlainText) {
+    onProgress?.('Lagi membaca isi teks CV...');
+    const raw = await file.text();
+    const text = normalizeExtractedCvText(isRtf ? stripBasicRtf(raw) : raw);
+    if (!text) {
+      throw new Error('File teks ini kosong. Isi datanya atau unggah file lain ya.');
+    }
+    return {
+      text,
+      sourceType: 'text'
+    };
+  }
+
+  if (isImage) {
+    onProgress?.('Lagi membaca teks dari foto CV...');
+    const ocrResult = await extractTextFromFile(file, (_pct, statusLabel) => {
+      onProgress?.(statusLabel);
+    });
+    const text = normalizeExtractedCvText(ocrResult.text);
+    if (!text) {
+      throw new Error('Teks tidak terbaca jelas dari foto CV ini. Gunakan foto yang lebih terang ya.');
+    }
+    return {
+      text,
+      sourceType: 'image'
+    };
+  }
+
+  throw new Error(
+    'Format file CV belum didukung. Gunakan PDF, Word (.docx), teks (.txt/.md/.rtf), atau foto CV ya.'
+  );
+}
+
 export async function buildCvDocuments(
   input: CvInputPayload,
   turnstileToken?: string
 ): Promise<CvBuildResult> {
-  if (!input.fullName?.trim() || !input.roleTitle?.trim()) {
-    throw new Error('Isi nama lengkap dan posisi kerja yang dilamar terlebih dahulu ya.');
+  const hasFormCore = Boolean(input.fullName?.trim() && input.roleTitle?.trim());
+  const hasExistingOrFreeText = Boolean(
+    input.existingCvText?.trim() || input.rawExperienceText?.trim()
+  );
+  if (!hasFormCore && !hasExistingOrFreeText) {
+    throw new Error(
+      'Isi nama lengkap dan posisi kerja, atau unggah file CV lama dulu ya.'
+    );
   }
 
   const { cvData, quota } = await requestCvPolish(input, turnstileToken);

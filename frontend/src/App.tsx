@@ -35,7 +35,7 @@ import {
   revokeTrackedObjectUrl
 } from './lib/objectUrls';
 import { consumeSharedTargetPayload } from './lib/shareTarget';
-import { importPdfPages } from './tools';
+import { extractCvSourceText, importPdfPages } from './tools';
 import { Header } from './components/Header';
 import { GlobalGuardBanner } from './components/GlobalGuardBanner';
 import { EmptyState, type MumuReactionOverride } from './components/EmptyState';
@@ -46,7 +46,10 @@ import { TurnstileDialog } from './components/TurnstileDialog';
 import { WorkbenchPanel } from './components/WorkbenchPanel';
 import { PdfToolCard } from './components/tools/PdfToolCard';
 import { WordToolCard } from './components/tools/WordToolCard';
-import { CvToolCard } from './components/tools/CvToolCard';
+import {
+  CvToolCard,
+  type CvUploadState
+} from './components/tools/CvToolCard';
 import {
   PasPhotoToolCard,
   type PasPhotoState
@@ -117,6 +120,10 @@ export function App() {
     rawExperienceText: '',
     rawSkillsText: '',
     targetJobDesc: ''
+  });
+  const [cvUploadState, setCvUploadState] = useState<CvUploadState>({
+    extracting: false,
+    extractLabel: ''
   });
   const [photoState, setPhotoState] = useState<PasPhotoState>({
     ratio: '3x4',
@@ -449,6 +456,72 @@ export function App() {
     [extractState.previewUrl]
   );
 
+  const handleClearCvFile = useCallback(() => {
+    if (cvUploadState.previewUrl) {
+      revokeTrackedObjectUrl(cvUploadState.previewUrl);
+    }
+    setCvUploadState({ extracting: false, extractLabel: '' });
+    setCvInput((prev) => ({ ...prev, existingCvText: undefined }));
+    announce('File CV lama dihapus.');
+  }, [cvUploadState.previewUrl, announce]);
+
+  const handlePickCvFile = useCallback(
+    async (file: File) => {
+      if (cvUploadState.previewUrl) {
+        revokeTrackedObjectUrl(cvUploadState.previewUrl);
+      }
+      const previewUrl =
+        file.type.startsWith('image/') || file.type === 'application/pdf'
+          ? createTrackedObjectUrl(file)
+          : undefined;
+
+      setCvUploadState({
+        file,
+        previewUrl,
+        extracting: true,
+        extractLabel: 'Lagi membaca isi file CV...'
+      });
+
+      try {
+        const extracted = await extractCvSourceText(file, (label) => {
+          setCvUploadState((prev) => ({
+            ...prev,
+            extractLabel: label
+          }));
+        });
+        setCvInput((prev) => ({
+          ...prev,
+          existingCvText: extracted.text
+        }));
+        setCvUploadState({
+          file,
+          previewUrl,
+          extracting: false,
+          extractLabel: '',
+          charCount: extracted.text.length,
+          pageCount: extracted.pageCount
+        });
+        announce(`Isi file ${file.name} berhasil dibaca dan siap dibuat CV.`);
+      } catch (err) {
+        setCvInput((prev) => ({
+          ...prev,
+          existingCvText: undefined
+        }));
+        setCvUploadState({
+          file,
+          previewUrl,
+          extracting: false,
+          extractLabel: '',
+          extractError:
+            err instanceof Error
+              ? err.message
+              : 'Gagal membaca isi file CV. Coba file lain ya.'
+        });
+      }
+    },
+    [cvUploadState.previewUrl, announce]
+  );
+
   const ingestFiles = useCallback(
     async (files: File[], explicitTarget?: ToolId | 'chat') => {
       if (files.length === 0) return;
@@ -495,6 +568,11 @@ export function App() {
 
       if (target === 'extract') {
         handlePickExtractFile(files[0]);
+        return;
+      }
+
+      if (target === 'cv') {
+        void handlePickCvFile(files[0]);
         return;
       }
 
@@ -555,6 +633,7 @@ export function App() {
       handlePickPhotoFile,
       handlePickCompressFile,
       handlePickExtractFile,
+      handlePickCvFile,
       lockAndOpenTool
     ]
   );
@@ -696,6 +775,17 @@ export function App() {
     setPhotoState({ ratio: '3x4', bgColor: '#DB1514' });
     setCompressState({ level: 'seimbang' });
     setExtractState({});
+    setCvUploadState({ extracting: false, extractLabel: '' });
+    setCvInput({
+      fullName: '',
+      roleTitle: '',
+      email: '',
+      phone: '',
+      location: '',
+      rawExperienceText: '',
+      rawSkillsText: '',
+      targetJobDesc: ''
+    });
     setQrInitialText(undefined);
     setLockedToolId(null);
     setWorkbench(null);
@@ -1042,7 +1132,12 @@ export function App() {
                             msg={msg}
                             status={status}
                             cvInput={cvInput}
+                            cvUploadState={cvUploadState}
                             onChangeCvInput={setCvInput}
+                            onPickCvFile={(f) => {
+                              void handlePickCvFile(f);
+                            }}
+                            onClearCvFile={handleClearCvFile}
                             onUpdateMessage={updateToolMessage}
                             onQuotaUpdated={updateQuota}
                             onAiExhausted={markAiExhausted}

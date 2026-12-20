@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import JSZip from 'jszip';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
   Document,
   Packer,
@@ -11,8 +11,10 @@ import {
   TextRun
 } from 'docx';
 import {
+  buildCvDocuments,
   buildMergedPdf,
   createTextPdfPage,
+  extractCvSourceText,
   formatWordDocument,
   generateQrCode,
   importPdfPages,
@@ -340,5 +342,125 @@ describe('cvEngine', () => {
     expect(docXml).toContain('KEAHLIAN');
     expect(docXml).not.toContain('<w:tbl>');
     expect(docXml).not.toContain('<w:cols w:num="2"');
+  });
+
+  it('extracts CV text cleanly from .txt, .rtf, real .docx, and real .pdf files (capped at 8500 chars)', async () => {
+    // 1. Plain text & 8500 char cap
+    const longText = `Raka Pratama\nAdmin Gudang\n${'Pengalaman input stok Excel. '.repeat(400)}`;
+    const txtFile = new File([longText], 'cv-lama.txt', { type: 'text/plain' });
+    const txtRes = await extractCvSourceText(txtFile);
+    expect(txtRes.sourceType).toBe('text');
+    expect(txtRes.text).toContain('Raka Pratama');
+    expect(txtRes.text.length).toBeLessThanOrEqual(8500);
+
+    // 2. RTF stripping
+    const rtfBody = '{\\rtf1\\ansi{\\fonttbl\\f0 Calibri;} Sinta Dewi\\par Staff Administrasi Jakarta\\par }';
+    const rtfFile = new File([rtfBody], 'cv-lama.rtf', { type: 'application/rtf' });
+    const rtfRes = await extractCvSourceText(rtfFile);
+    expect(rtfRes.sourceType).toBe('text');
+    expect(rtfRes.text).toContain('Sinta Dewi');
+    expect(rtfRes.text).toContain('Staff Administrasi Jakarta');
+    expect(rtfRes.text).not.toContain('\\rtf1');
+
+    // 3. Real .docx extraction (with XML entity decoding)
+    const docxDoc = new Document({
+      sections: [
+        {
+          children: [
+            new Paragraph('Dewi Lestari & Partner'),
+            new Paragraph('Admin Operasional (2022 - 2025)'),
+            new Paragraph('Mengelola arsip faktur & rekap stok bulanan.')
+          ]
+        }
+      ]
+    });
+    const docxBytes = new Uint8Array(await Packer.toArrayBuffer(docxDoc));
+    const docxFile = new File([docxBytes], 'cv-dewi.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+    const docxRes = await extractCvSourceText(docxFile);
+    expect(docxRes.sourceType).toBe('docx');
+    expect(docxRes.text).toContain('Dewi Lestari & Partner');
+    expect(docxRes.text).toContain('Admin Operasional (2022 - 2025)');
+    expect(docxRes.text).toContain('Mengelola arsip faktur & rekap stok bulanan.');
+
+    // 4. Real selectable .pdf extraction
+    const pdfDoc = await PDFDocument.create();
+    const page = pdfDoc.addPage([595, 842]);
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    page.drawText('Budi Santoso - Frontend Developer Jakarta Selatan', {
+      x: 50,
+      y: 780,
+      size: 12,
+      font
+    });
+    page.drawText('Pengalaman: Membangun aplikasi web dengan TypeScript dan React.', {
+      x: 50,
+      y: 755,
+      size: 11,
+      font
+    });
+    const pdfBytes = new Uint8Array(await pdfDoc.save());
+    const pdfFile = new File([pdfBytes], 'cv-budi.pdf', { type: 'application/pdf' });
+    const pdfRes = await extractCvSourceText(pdfFile);
+    expect(pdfRes.sourceType).toBe('pdf');
+    expect(pdfRes.pageCount).toBe(1);
+    expect(pdfRes.text).toContain('Budi Santoso');
+    expect(pdfRes.text).toContain('TypeScript');
+  });
+
+  it('allows buildCvDocuments when existingCvText is provided even if form fields are blank', async () => {
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          reply: 'CV selesai dirapikan.',
+          cv_data: {
+            fullName: 'Raka Pratama',
+            roleTitle: 'Admin Gudang',
+            summary: 'Berpengalaman mengelola stok barang.',
+            experiences: [
+              {
+                role: 'Staf Gudang',
+                company: 'Toko Bangunan Jaya',
+                period: '2024 - 2025',
+                bullets: ['Menginput data stok masuk dan keluar memakai Excel.']
+              }
+            ],
+            education: [
+              {
+                degree: 'SMK Akuntansi',
+                institution: 'SMK Negeri 1',
+                period: '2020 - 2023'
+              }
+            ],
+            skills: ['Microsoft Excel', 'Pencatatan Stok']
+          },
+          quota: {
+            file_bytes_used: 0,
+            file_bytes_max: 15728640,
+            cv_used: 1,
+            cv_max: 1,
+            qr_used: 0,
+            qr_max: 10,
+            ai_used: 0,
+            ai_max: 20,
+            reset_at_wib: '2026-12-21T00:00:00+07:00'
+          }
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await buildCvDocuments({
+      fullName: '',
+      roleTitle: '',
+      rawExperienceText: '',
+      rawSkillsText: '',
+      existingCvText: 'Raka Pratama, Admin Gudang, pernah input stok di toko bangunan.'
+    });
+    expect(res.pdfFileName).toBe('cv-ats-raka-pratama.pdf');
+    expect(res.docxFileName).toBe('cv-ats-raka-pratama.docx');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

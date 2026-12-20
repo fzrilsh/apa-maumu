@@ -118,15 +118,23 @@ export async function requestCvPolish(
   turnstileToken?: string
 ): Promise<{ cvData: CvStructuredData; reply: string; quota: QuotaSnapshot }> {
   const summaryParts = [
-    `Nama: ${input.fullName}`,
-    `Posisi: ${input.roleTitle}`,
-    input.email ? `Email: ${input.email}` : '',
-    input.phone ? `HP: ${input.phone}` : '',
-    input.location ? `Lokasi: ${input.location}` : '',
-    `Pengalaman & Pendidikan:\n${input.rawExperienceText}`,
-    `Keahlian:\n${input.rawSkillsText}`,
-    input.targetJobDesc ? `Target Lowongan:\n${input.targetJobDesc}` : '',
-    input.existingCvText ? `Teks CV Lama:\n${input.existingCvText}` : ''
+    input.fullName.trim() ? `Nama: ${input.fullName.trim()}` : '',
+    input.roleTitle.trim() ? `Posisi: ${input.roleTitle.trim()}` : '',
+    input.email?.trim() ? `Email: ${input.email.trim()}` : '',
+    input.phone?.trim() ? `HP: ${input.phone.trim()}` : '',
+    input.location?.trim() ? `Lokasi: ${input.location.trim()}` : '',
+    input.rawExperienceText.trim()
+      ? `Pengalaman & Pendidikan:\n${input.rawExperienceText.trim()}`
+      : '',
+    input.rawSkillsText.trim()
+      ? `Keahlian:\n${input.rawSkillsText.trim()}`
+      : '',
+    input.targetJobDesc?.trim()
+      ? `Target Lowongan:\n${input.targetJobDesc.trim()}`
+      : '',
+    input.existingCvText?.trim()
+      ? `Isi CV Lama:\n${input.existingCvText.trim()}`
+      : ''
   ].filter(Boolean);
 
   const response = await sendChat({

@@ -49,7 +49,7 @@ export const TOOLS: ToolDefinition[] = [
     mumuHint: 'Ceritakan pengalamanmu santai aja, nanti aku rapikan jadi CV!',
     requiresAI: true,
     usesFileQuota: false,
-    acceptFiles: '.txt,.md,.pdf,.docx'
+    acceptFiles: '.pdf,.docx,.txt,.md,.rtf,image/*'
   },
   {
     id: 'pas-photo',

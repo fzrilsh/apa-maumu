@@ -298,7 +298,9 @@ export function WorkbenchPanel({
               ) : (
                 <p className="text-xs leading-relaxed whitespace-pre-line">
                   {cvInput.rawExperienceText.trim() ||
-                    '[Isi pengalamanmu di kartu sebelah untuk melihat hasilnya di sini.]'}
+                    (cvInput.existingCvText?.trim()
+                      ? '[Isi dari file CV yang kamu unggah siap dirapikan saat kamu ketuk Buatkan CV.]'
+                      : '[Isi pengalamanmu atau unggah file CV di kartu sebelah untuk melihat hasilnya di sini.]')}
                 </p>
               )}
             </div>

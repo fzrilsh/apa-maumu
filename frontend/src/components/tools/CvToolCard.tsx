@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import type {
   AppStatusResponse,
   CvInputPayload,
@@ -8,13 +8,28 @@ import type { ToolCardMessage, WorkbenchPayload } from '../../types/app';
 import { ApiError } from '../../lib/api';
 import { formatBytesCompact } from '../../lib/toolRegistry';
 import { buildCvDocuments } from '../../tools';
+import { FileThumbnailInner } from '../FileThumbnail';
+import { MumuMascot } from '../MumuMascot';
 import { ResultCard } from '../ResultCard';
+
+export interface CvUploadState {
+  file?: File;
+  previewUrl?: string;
+  extracting: boolean;
+  extractLabel: string;
+  extractError?: string;
+  charCount?: number;
+  pageCount?: number;
+}
 
 interface CvToolCardProps {
   msg: ToolCardMessage;
   status: AppStatusResponse;
   cvInput: CvInputPayload;
+  cvUploadState: CvUploadState;
   onChangeCvInput: (next: CvInputPayload) => void;
+  onPickCvFile: (file: File) => void;
+  onClearCvFile: () => void;
   onUpdateMessage: (
     msgId: string,
     updater: (prev: ToolCardMessage) => ToolCardMessage
@@ -32,7 +47,10 @@ export function CvToolCard({
   msg,
   status,
   cvInput,
+  cvUploadState,
   onChangeCvInput,
+  onPickCvFile,
+  onClearCvFile,
   onUpdateMessage,
   onQuotaUpdated,
   onAiExhausted,
@@ -43,7 +61,6 @@ export function CvToolCard({
   onAnnounce
 }: CvToolCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [uploadedName, setUploadedName] = useState('');
 
   const cvLeft = Math.max(0, status.quota.cv_max - status.quota.cv_used);
   const disabledByQuota =
@@ -56,30 +73,18 @@ export function CvToolCard({
     onChangeCvInput({ ...cvInput, [key]: val });
   };
 
-  const handleLoadOldCv = async (file: File) => {
-    setUploadedName(file.name);
-    if (file.type.startsWith('text/') || /\.(txt|md)$/i.test(file.name)) {
-      const text = await file.text();
-      updateField('existingCvText', text.slice(0, 6000));
-    } else {
-      updateField(
-        'existingCvText',
-        `Lampiran CV lama: ${file.name} (${formatBytesCompact(file.size)})`
-      );
-    }
-    onAnnounce(`Data dari ${file.name} siap dimasukkan ke CV.`);
-  };
-
   const handleBuildCv = async () => {
-    if (
-      !cvInput.fullName.trim() ||
-      (!cvInput.rawExperienceText.trim() && !cvInput.existingCvText?.trim())
-    ) {
+    const hasExisting = Boolean(cvInput.existingCvText?.trim());
+    const hasManual = Boolean(
+      cvInput.fullName.trim() && cvInput.rawExperienceText.trim()
+    );
+
+    if (!hasExisting && !hasManual) {
       onUpdateMessage(msg.id, (prev) => ({
         ...prev,
         status: 'error',
         errorMessage:
-          'Isi minimal nama lengkap dan pengalaman atau pendidikanmu dulu ya.'
+          'Unggah file CV lama, atau isi minimal nama lengkap dan pengalaman atau pendidikanmu dulu ya.'
       }));
       return;
     }
@@ -143,6 +148,8 @@ export function CvToolCard({
     }
   };
 
+  const uploadedFile = cvUploadState.file;
+
   return (
     <article className="tool-card" data-msg-card={msg.id}>
       <div
@@ -155,8 +162,8 @@ export function CvToolCard({
             className="text-xs mt-0.5 leading-relaxed"
             style={{ color: 'var(--ink-secondary)' }}
           >
-            Ceritakan singkat datamu, nanti dirapikan jadi CV 1 kolom yang
-            mudah dibaca HRD (1x sehari).
+            Unggah CV lama (PDF, Word, foto, atau teks) atau isi data di bawah,
+            nanti dirapikan jadi CV 1 kolom siap kirim (1x sehari).
           </p>
         </div>
         <button
@@ -168,13 +175,167 @@ export function CvToolCard({
         </button>
       </div>
 
+      {/* Optional Old CV File Intake with real preview thumbnail */}
+      <div
+        className="mt-3 p-3 rounded-[10px] space-y-2.5"
+        style={{ background: 'var(--bg-muted)' }}
+      >
+        <div className="flex items-center gap-3">
+          {uploadedFile ? (
+            <button
+              type="button"
+              className="thumb-btn thumb-btn-lg"
+              onClick={() =>
+                onOpenWorkbench({
+                  type: 'file-preview',
+                  msgId: msg.id,
+                  file: {
+                    name: uploadedFile.name,
+                    sizeBytes: uploadedFile.size,
+                    mimeType: uploadedFile.type,
+                    previewUrl: cvUploadState.previewUrl,
+                    textSnippet: cvInput.existingCvText?.slice(0, 600),
+                    sampleKind: 'doc'
+                  }
+                })
+              }
+              aria-label={`Lihat pratinjau ${uploadedFile.name}`}
+            >
+              <FileThumbnailInner
+                file={{
+                  name: uploadedFile.name,
+                  sizeBytes: uploadedFile.size,
+                  mimeType: uploadedFile.type,
+                  previewUrl: cvUploadState.previewUrl,
+                  textSnippet: cvInput.existingCvText?.slice(0, 600),
+                  sampleKind: 'doc'
+                }}
+              />
+            </button>
+          ) : (
+            <span
+              className="w-12 h-12 rounded-[8px] flex items-center justify-center shrink-0"
+              style={{
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--accent)'
+              }}
+              aria-hidden="true"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <path d="M14 2v6h6" />
+                <path d="M8 13h8M8 17h5" />
+              </svg>
+            </span>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold truncate">
+              {uploadedFile
+                ? uploadedFile.name
+                : 'Punya CV lama? Unggah di sini (opsional)'}
+            </div>
+            <div
+              className="text-xs font-mono-tabular mt-0.5"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              {uploadedFile
+                ? [
+                    formatBytesCompact(uploadedFile.size),
+                    cvUploadState.pageCount
+                      ? `${cvUploadState.pageCount} hal`
+                      : '',
+                    typeof cvUploadState.charCount === 'number'
+                      ? `${cvUploadState.charCount.toLocaleString('id-ID')} karakter terbaca`
+                      : ''
+                  ]
+                    .filter(Boolean)
+                    .join(' | ')
+                : 'Mendukung PDF, Word (.docx), foto CV, atau file teks'}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              className="btn-secondary !text-xs"
+              disabled={cvUploadState.extracting || msg.status === 'loading'}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {uploadedFile ? 'Ganti' : 'Pilih File'}
+            </button>
+            {uploadedFile && (
+              <button
+                type="button"
+                className="btn-icon"
+                disabled={cvUploadState.extracting || msg.status === 'loading'}
+                onClick={onClearCvFile}
+                aria-label={`Hapus file CV ${uploadedFile.name}`}
+                style={{ color: 'var(--danger-fg)' }}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {cvUploadState.extracting && (
+          <div
+            className="p-2.5 rounded-[8px] flex items-center gap-2.5"
+            style={{ background: 'var(--bg-surface)' }}
+            role="status"
+          >
+            <MumuMascot mood="fokus" size={32} className="mumu-working shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-medium truncate">
+                {cvUploadState.extractLabel || 'Lagi membaca isi file CV...'}
+              </div>
+              <progress className="w-full h-1.5 mt-1" aria-label="Membaca file CV" />
+            </div>
+          </div>
+        )}
+
+        {cvUploadState.extractError && (
+          <p
+            className="text-xs font-medium px-2.5 py-2 rounded-[8px]"
+            style={{
+              background: 'var(--danger-bg)',
+              color: 'var(--danger-fg)'
+            }}
+            role="alert"
+          >
+            {cvUploadState.extractError}
+          </p>
+        )}
+      </div>
+
       <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label
             htmlFor={`cv-name-${msg.id}`}
             className="block text-xs font-medium mb-1"
           >
-            Nama Lengkap
+            Nama Lengkap {uploadedFile ? '(opsional jika sudah di CV)' : ''}
           </label>
           <input
             id={`cv-name-${msg.id}`}
@@ -287,37 +448,32 @@ export function CvToolCard({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".txt,.md"
+        accept=".pdf,.docx,.txt,.md,.rtf,image/*"
         className="visually-hidden"
-        aria-label="Unggah teks CV lama"
+        aria-label="Unggah file CV lama (PDF, Word, foto, atau teks)"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) void handleLoadOldCv(f);
+          if (f) onPickCvFile(f);
           e.target.value = '';
         }}
       />
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            className="btn-secondary !text-xs"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            {uploadedName ? `CV Lama: ${uploadedName}` : 'Ambil dari Teks CV Lama'}
-          </button>
-          <span className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-            Sisa hari ini:{' '}
-            <strong className="font-mono-tabular">
-              {cvLeft} / {status.quota.cv_max}
-            </strong>
-          </span>
-        </div>
+        <span className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+          Sisa hari ini:{' '}
+          <strong className="font-mono-tabular">
+            {cvLeft} / {status.quota.cv_max}
+          </strong>
+        </span>
 
         <button
           type="button"
           className="btn-primary w-full sm:w-auto"
-          disabled={msg.status === 'loading' || disabledByQuota}
+          disabled={
+            msg.status === 'loading' ||
+            cvUploadState.extracting ||
+            disabledByQuota
+          }
           onClick={handleBuildCv}
         >
           Buatkan CV
