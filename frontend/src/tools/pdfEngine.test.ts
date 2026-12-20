@@ -5,7 +5,8 @@ import {
   buildMergedPdf,
   createBlankPdfPage,
   createTextPdfPage,
-  importPdfPages
+  importPdfPages,
+  readJpegExifOrientation
 } from './index';
 import type { PdfAnnotation, PdfPageItem } from '../types/tools';
 
@@ -244,5 +245,82 @@ describe('pdfEngine studio capabilities', () => {
     const texts = await extractAllPdfText(new Uint8Array(await built.blob.arrayBuffer()));
     expect(texts[0]).toContain('1');
     expect(texts[1]).toContain('2');
+  });
+
+  it('parses JPEG EXIF orientation (II little-endian & MM big-endian) and exports portrait PDF pages for EXIF 6 and 8', async () => {
+    const buildExifJpeg = (
+      orientation: number,
+      littleEndian: boolean,
+      rawWidth = 32,
+      rawHeight = 16
+    ): Uint8Array => {
+      // TIFF header (8 bytes) + IFD0 count (2) + 1 entry (12) + next IFD (4) = 26 bytes
+      const tiff = new Uint8Array(26);
+      const tv = new DataView(tiff.buffer);
+      tiff[0] = littleEndian ? 0x49 : 0x4d;
+      tiff[1] = littleEndian ? 0x49 : 0x4d;
+      tv.setUint16(2, 0x002a, littleEndian);
+      tv.setUint32(4, 8, littleEndian); // IFD0 starts at offset 8
+      tv.setUint16(8, 1, littleEndian); // 1 tag entry
+      tv.setUint16(10, 0x0112, littleEndian); // Orientation tag
+      tv.setUint16(12, 3, littleEndian); // SHORT
+      tv.setUint32(14, 1, littleEndian); // count = 1
+      tv.setUint16(18, orientation, littleEndian); // value
+
+      // APP1 segment: FF E1 [lenHi lenLo] "Exif\0\0" + tiff
+      const app1Len = 2 + 6 + tiff.length;
+      const app1 = new Uint8Array(2 + app1Len);
+      app1[0] = 0xff;
+      app1[1] = 0xe1;
+      app1[2] = (app1Len >> 8) & 0xff;
+      app1[3] = app1Len & 0xff;
+      app1.set([0x45, 0x78, 0x69, 0x66, 0x00, 0x00], 4);
+      app1.set(tiff, 10);
+
+      // Minimal SOF0 frame declaring rawWidth x rawHeight (1 component)
+      const sof0 = new Uint8Array([
+        0xff, 0xc0, 0x00, 0x0b, 0x08,
+        (rawHeight >> 8) & 0xff, rawHeight & 0xff,
+        (rawWidth >> 8) & 0xff, rawWidth & 0xff,
+        0x01, 0x01, 0x11, 0x00
+      ]);
+
+      // EOI
+      const soi = new Uint8Array([0xff, 0xd8]);
+      const eoi = new Uint8Array([0xff, 0xd9]);
+
+      const out = new Uint8Array(soi.length + app1.length + sof0.length + eoi.length);
+      let pos = 0;
+      out.set(soi, pos); pos += soi.length;
+      out.set(app1, pos); pos += app1.length;
+      out.set(sof0, pos); pos += sof0.length;
+      out.set(eoi, pos);
+      return out;
+    };
+
+    const jpgExif6LE = buildExifJpeg(6, true, 32, 16);
+    const jpgExif8BE = buildExifJpeg(8, false, 32, 16);
+    const jpgNormal = buildExifJpeg(1, true, 32, 16);
+
+    expect(readJpegExifOrientation(jpgExif6LE)).toBe(6);
+    expect(readJpegExifOrientation(jpgExif8BE)).toBe(8);
+    expect(readJpegExifOrientation(jpgNormal)).toBe(1);
+
+    const file6 = new File([new Uint8Array(jpgExif6LE)], 'foto-exif6.jpg', { type: 'image/jpeg' });
+    const file8 = new File([new Uint8Array(jpgExif8BE)], 'foto-exif8.jpg', { type: 'image/jpeg' });
+    const file1 = new File([new Uint8Array(jpgNormal)], 'foto-normal.jpg', { type: 'image/jpeg' });
+
+    const imported = await importPdfPages([file6, file8, file1]);
+    expect(imported).toHaveLength(3);
+
+    const built = await buildMergedPdf(imported, 'uji-exif');
+    const outDoc = await PDFDocument.load(new Uint8Array(await built.blob.arrayBuffer()));
+    expect(outDoc.getPageCount()).toBe(3);
+
+    // Raw 32x16 landscape JPEG with EXIF 6 or 8 must export as portrait (width < height)
+    expect(outDoc.getPage(0).getWidth()).toBeLessThan(outDoc.getPage(0).getHeight());
+    expect(outDoc.getPage(1).getWidth()).toBeLessThan(outDoc.getPage(1).getHeight());
+    // Raw 32x16 landscape JPEG with EXIF 1 stays landscape (width > height)
+    expect(outDoc.getPage(2).getWidth()).toBeGreaterThan(outDoc.getPage(2).getHeight());
   });
 });

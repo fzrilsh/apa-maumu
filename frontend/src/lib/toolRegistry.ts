@@ -45,7 +45,7 @@ export const TOOLS: ToolDefinition[] = [
     cmd: '/cv',
     name: 'Bikin CV Kerja',
     shortDesc: 'CV Word siap edit & kirim',
-    menuDesc: 'Susun CV Word 1 kolom rapi standar lamaran kerja (1x per hari)',
+    menuDesc: 'Susun CV Word 1 kolom rapi standar lamaran kerja (2x per hari)',
     mumuHint: 'Ceritakan pengalamanmu atau unggah CV lama, langsung jadi Word rapi siap edit!',
     requiresAI: true,
     usesFileQuota: false,
@@ -188,15 +188,6 @@ export function getToolBlockReason(
   if (tool.requiresAI && status.ai_global_exhausted) return 'Sedang istirahat';
   if (tool.id === 'cv' && status.quota.cv_used >= status.quota.cv_max) {
     return 'Sudah dipakai';
-  }
-  if (tool.id === 'qr' && status.quota.qr_used >= status.quota.qr_max) {
-    return 'Batas penuh';
-  }
-  if (
-    tool.usesFileQuota &&
-    status.quota.file_bytes_used >= status.quota.file_bytes_max
-  ) {
-    return 'Batas 15 MB';
   }
   return null;
 }

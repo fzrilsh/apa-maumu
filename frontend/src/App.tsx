@@ -69,19 +69,19 @@ import { QrToolCard } from './components/tools/QrToolCard';
 const DEFAULT_STATUS: AppStatusResponse = {
   quota: {
     file_bytes_used: 0,
-    file_bytes_max: 15 * 1024 * 1024,
+    file_bytes_max: 0,
     cv_used: 0,
-    cv_max: 1,
+    cv_max: 2,
     qr_used: 0,
-    qr_max: 10,
+    qr_max: 0,
     ai_used: 0,
-    ai_max: 20,
-    reset_at_wib: '00:00 WIB'
+    ai_max: 0,
+    reset_at_wib: '15:00 WIB'
   },
   vpn_blocked: false,
   ai_global_exhausted: false,
   turnstile_required: false,
-  github_repo_url: 'https://github.com'
+  github_repo_url: 'https://github.com/fzrilsh/apa-maumu'
 };
 
 let seqCounter = 1;

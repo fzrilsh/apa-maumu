@@ -92,8 +92,6 @@ export function Composer({
   };
 
   const vpnBlocked = status.vpn_blocked;
-  const fileLimitReached =
-    status.quota.file_bytes_used >= status.quota.file_bytes_max;
 
   let placeholder = 'Ketik / atau pesan';
   if (vpnBlocked) placeholder = 'Matikan VPN...';
@@ -351,7 +349,7 @@ export function Composer({
             <button
               type="button"
               id="attach-file-btn"
-              disabled={vpnBlocked || fileLimitReached}
+              disabled={vpnBlocked}
               onClick={() => fileInputRef.current?.click()}
               className="btn-icon shrink-0"
               aria-label="Lampirkan foto atau dokumen"

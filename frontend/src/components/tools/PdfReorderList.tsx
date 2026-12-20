@@ -95,6 +95,7 @@ export function PdfReorderList({
               className="thumb-btn pdf-row-thumb"
               onClick={() =>
                 onPreview({
+                  pageId: page.id,
                   name: page.name,
                   sizeBytes: page.sizeBytes,
                   mimeType: page.mimeType,

@@ -69,10 +69,12 @@ async function renderImageThumbnail(file: File): Promise<string | undefined> {
     const objectUrl = URL.createObjectURL(file);
     try {
       const img = await loadHtmlImage(objectUrl);
+      const imgW = img.naturalWidth || img.width;
+      const imgH = img.naturalHeight || img.height;
       const maxThumb = 240;
-      const scale = Math.min(1, maxThumb / Math.max(img.width, img.height, 1));
-      const w = Math.max(1, Math.round(img.width * scale));
-      const h = Math.max(1, Math.round(img.height * scale));
+      const scale = Math.min(1, maxThumb / Math.max(imgW, imgH, 1));
+      const w = Math.max(1, Math.round(imgW * scale));
+      const h = Math.max(1, Math.round(imgH * scale));
       const canvas = document.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
@@ -405,7 +407,9 @@ export async function renderPdfPagePreview(
     const objectUrl = URL.createObjectURL(page.imageFile);
     try {
       const img = await loadHtmlImage(objectUrl);
-      const isLandscape = img.width > img.height * 1.15;
+      const imgW = img.naturalWidth || img.width;
+      const imgH = img.naturalHeight || img.height;
+      const isLandscape = imgW > imgH * 1.15;
       const pageRatio = isLandscape ? A4_WIDTH / A4_HEIGHT : A4_HEIGHT / A4_WIDTH;
       const w = safeTargetW;
       const h = Math.round(w * pageRatio);
@@ -422,9 +426,9 @@ export async function renderPdfPagePreview(
       const margin = Math.round(w * (24 / A4_WIDTH));
       const availW = w - margin * 2;
       const availH = h - margin * 2;
-      const imgScale = Math.min(availW / Math.max(img.width, 1), availH / Math.max(img.height, 1));
-      const drawW = img.width * imgScale;
-      const drawH = img.height * imgScale;
+      const imgScale = Math.min(availW / Math.max(imgW, 1), availH / Math.max(imgH, 1));
+      const drawW = imgW * imgScale;
+      const drawH = imgH * imgScale;
       ctx.drawImage(img, (w - drawW) / 2, (h - drawH) / 2, drawW, drawH);
     } finally {
       URL.revokeObjectURL(objectUrl);
@@ -566,16 +570,173 @@ function dataUrlToImageBytes(
   };
 }
 
+export function readJpegExifOrientation(bytes: Uint8Array): number {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    return 1;
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 2;
+
+  while (offset + 3 < bytes.length) {
+    if (bytes[offset] !== 0xff) break;
+    while (offset < bytes.length && bytes[offset] === 0xff) {
+      offset++;
+    }
+    if (offset >= bytes.length) break;
+
+    const marker = bytes[offset++];
+    if (marker === 0xd9 || marker === 0xda) break; // EOI or SOS
+    if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (offset + 2 > bytes.length) break;
+
+    const segmentLength = view.getUint16(offset, false);
+    if (segmentLength < 2 || offset + segmentLength > bytes.length) break;
+
+    if (marker === 0xe1 && segmentLength >= 16) {
+      const headerStart = offset + 2;
+      // Check "Exif\0\0"
+      if (
+        bytes[headerStart] === 0x45 &&
+        bytes[headerStart + 1] === 0x78 &&
+        bytes[headerStart + 2] === 0x69 &&
+        bytes[headerStart + 3] === 0x66 &&
+        bytes[headerStart + 4] === 0x00 &&
+        bytes[headerStart + 5] === 0x00
+      ) {
+        const tiffStart = headerStart + 6;
+        const segmentEnd = offset + segmentLength;
+        if (tiffStart + 8 <= segmentEnd) {
+          const b0 = bytes[tiffStart];
+          const b1 = bytes[tiffStart + 1];
+          const littleEndian =
+            b0 === 0x49 && b1 === 0x49 ? true : b0 === 0x4d && b1 === 0x4d ? false : null;
+
+          if (littleEndian !== null && view.getUint16(tiffStart + 2, littleEndian) === 0x002a) {
+            const ifd0Offset = view.getUint32(tiffStart + 4, littleEndian);
+            const ifdStart = tiffStart + ifd0Offset;
+            if (ifdStart >= tiffStart && ifdStart + 2 <= segmentEnd) {
+              const entryCount = view.getUint16(ifdStart, littleEndian);
+              for (let i = 0; i < entryCount; i++) {
+                const entryOffset = ifdStart + 2 + i * 12;
+                if (entryOffset + 12 > segmentEnd) break;
+                if (view.getUint16(entryOffset, littleEndian) === 0x0112) {
+                  const val = view.getUint16(entryOffset + 8, littleEndian);
+                  return val >= 1 && val <= 8 ? val : 1;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    offset += segmentLength;
+  }
+
+  return 1;
+}
+
+function exifOrientationToCwRotation(orientation: number): PdfRotation {
+  switch (orientation) {
+    case 6:
+    case 5:
+      return 90;
+    case 3:
+      return 180;
+    case 8:
+    case 7:
+      return 270;
+    default:
+      return 0;
+  }
+}
+
+async function normalizeJpegInBrowser(file: File): Promise<Uint8Array> {
+  if (typeof createImageBitmap === 'function') {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const w = Math.max(1, bitmap.width);
+      const h = Math.max(1, bitmap.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Gagal menyiapkan kanvas gambar.');
+      }
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      const jpgBlob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('Gagal menyimpan gambar.'))),
+          'image/jpeg',
+          0.92
+        );
+      });
+      return new Uint8Array(await jpgBlob.arrayBuffer());
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadHtmlImage(objectUrl);
+    const w = Math.max(1, img.naturalWidth || img.width);
+    const h = Math.max(1, img.naturalHeight || img.height);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Gagal menyiapkan kanvas gambar.');
+    }
+    ctx.drawImage(img, 0, 0, w, h);
+    const jpgBlob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Gagal menyimpan gambar.'))),
+        'image/jpeg',
+        0.92
+      );
+    });
+    return new Uint8Array(await jpgBlob.arrayBuffer());
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 async function imageFileToEmbeddableBytes(
   file: File
-): Promise<{ kind: 'jpg' | 'png'; bytes: Uint8Array }> {
+): Promise<{ kind: 'jpg' | 'png'; bytes: Uint8Array; exifRotation: PdfRotation }> {
   const rawBytes = new Uint8Array(await file.arrayBuffer());
   const lower = file.name.toLowerCase();
   const isJpg = file.type === 'image/jpeg' || lower.endsWith('.jpg') || lower.endsWith('.jpeg');
   const isPng = file.type === 'image/png' || lower.endsWith('.png');
 
-  if (isJpg) return { kind: 'jpg', bytes: rawBytes };
-  if (isPng) return { kind: 'png', bytes: rawBytes };
+  if (isJpg) {
+    const exifOrientation = readJpegExifOrientation(rawBytes);
+    if (exifOrientation === 1) {
+      return { kind: 'jpg', bytes: rawBytes, exifRotation: 0 };
+    }
+    if (hasBrowserDom()) {
+      try {
+        const normalizedBytes = await normalizeJpegInBrowser(file);
+        return { kind: 'jpg', bytes: normalizedBytes, exifRotation: 0 };
+      } catch {
+        return {
+          kind: 'jpg',
+          bytes: rawBytes,
+          exifRotation: exifOrientationToCwRotation(exifOrientation)
+        };
+      }
+    }
+    return {
+      kind: 'jpg',
+      bytes: rawBytes,
+      exifRotation: exifOrientationToCwRotation(exifOrientation)
+    };
+  }
+  if (isPng) return { kind: 'png', bytes: rawBytes, exifRotation: 0 };
 
   // Convert WebP or other browser-decodable image formats via Canvas
   if (!hasBrowserDom()) {
@@ -586,8 +747,8 @@ async function imageFileToEmbeddableBytes(
   try {
     const img = await loadHtmlImage(objectUrl);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, img.width);
-    canvas.height = Math.max(1, img.height);
+    canvas.width = Math.max(1, img.naturalWidth || img.width);
+    canvas.height = Math.max(1, img.naturalHeight || img.height);
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('Gagal menyiapkan gambar untuk disusun ke PDF.');
@@ -599,7 +760,11 @@ async function imageFileToEmbeddableBytes(
         'image/png'
       );
     });
-    return { kind: 'png', bytes: new Uint8Array(await pngBlob.arrayBuffer()) };
+    return {
+      kind: 'png',
+      bytes: new Uint8Array(await pngBlob.arrayBuffer()),
+      exifRotation: 0
+    };
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
@@ -962,7 +1127,8 @@ export async function buildMergedPdf(
         }
       }
     } else if (item.sourceKind === 'image' && item.imageFile) {
-      const { kind, bytes } = await imageFileToEmbeddableBytes(item.imageFile);
+      const { kind, bytes, exifRotation } = await imageFileToEmbeddableBytes(item.imageFile);
+      const effectiveRotation = normalizeRotation(rotation + exifRotation);
       const embedded =
         kind === 'jpg'
           ? await mergedPdf.embedJpg(bytes)
@@ -978,19 +1144,19 @@ export async function buildMergedPdf(
       const drawW = embedded.width * scale;
       const drawH = embedded.height * scale;
 
-      const swap = rotation === 90 || rotation === 270;
+      const swap = effectiveRotation === 90 || effectiveRotation === 270;
       const pageW = swap ? baseH : baseW;
       const pageH = swap ? baseW : baseH;
       outPage = mergedPdf.addPage([pageW, pageH]);
 
-      if (rotation === 0) {
+      if (effectiveRotation === 0) {
         outPage.drawImage(embedded, {
           x: (baseW - drawW) / 2,
           y: (baseH - drawH) / 2,
           width: drawW,
           height: drawH
         });
-      } else if (rotation === 90) {
+      } else if (effectiveRotation === 90) {
         const dx = (baseW - drawW) / 2;
         const dy = (baseH - drawH) / 2;
         outPage.drawImage(embedded, {
@@ -1000,7 +1166,7 @@ export async function buildMergedPdf(
           height: drawH,
           rotate: degrees(-90)
         });
-      } else if (rotation === 180) {
+      } else if (effectiveRotation === 180) {
         const dx = (baseW - drawW) / 2;
         const dy = (baseH - drawH) / 2;
         outPage.drawImage(embedded, {

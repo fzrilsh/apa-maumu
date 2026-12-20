@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	MaxUploadBytes    int64 = store.MaxFileBytesPerDay // 15 MB
+	MaxUploadBytes    int64 = 25 * 1024 * 1024 // 25 MB per server upload (OOM-safe under 512 MB container)
 	QueueWaitTimeout        = 15 * time.Second
 	ExecTimeout             = 30 * time.Second
 	OutputTTL               = 60 * time.Second // 1 minute
@@ -36,7 +36,7 @@ const (
 var (
 	ErrServiceBusy      = errors.New("worker service busy")
 	ErrInvalidFileType  = errors.New("invalid or unsupported file format")
-	ErrFileTooLarge     = errors.New("file exceeds 15 MB limit")
+	ErrFileTooLarge     = errors.New("file exceeds 25 MB per-file upload limit")
 	ErrInvalidSignature = errors.New("invalid file signature")
 	ErrFileExpired      = errors.New("file expired or already deleted")
 

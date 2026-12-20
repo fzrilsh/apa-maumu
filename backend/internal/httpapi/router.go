@@ -495,8 +495,8 @@ func (s *Server) handleWorkerUpload(
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, worker.MaxUploadBytes+(1<<20))
-	if err := r.ParseMultipartForm(worker.MaxUploadBytes + (512 << 10)); err != nil {
-		writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Ukuran file melebihi batas maksimal 15 MB.")
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Ukuran file melebihi batas maksimal 25 MB per file.")
 		return
 	}
 	if r.MultipartForm != nil {
@@ -521,7 +521,7 @@ func (s *Server) handleWorkerUpload(
 		return
 	}
 	if int64(len(data)) > worker.MaxUploadBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Ukuran file melebihi batas maksimal 15 MB.")
+		writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Ukuran file melebihi batas maksimal 25 MB per file.")
 		return
 	}
 
@@ -563,7 +563,7 @@ func (s *Server) handleWorkerUpload(
 			return
 		}
 		if errors.Is(err, worker.ErrFileTooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Ukuran file melebihi batas 15 MB.")
+			writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Ukuran file melebihi batas maksimal 25 MB per file.")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "WORKER_FAILED", "Gagal memproses dokumen. Pastikan file tidak rusak atau terkunci sandi.")

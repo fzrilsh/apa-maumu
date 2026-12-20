@@ -53,12 +53,8 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
   }, []);
 
   const q = status.quota;
-  const usedMb = q.file_bytes_used / (1024 * 1024);
-  const maxMb = q.file_bytes_max / (1024 * 1024);
-  const pct = Math.min(100, (q.file_bytes_used / Math.max(1, q.file_bytes_max)) * 100);
   const cvLeft = Math.max(0, q.cv_max - q.cv_used);
-  const qrLeft = Math.max(0, q.qr_max - q.qr_used);
-  const aiLeft = Math.max(0, q.ai_max - q.ai_used);
+  const cvPct = Math.min(100, (q.cv_used / Math.max(1, q.cv_max)) * 100);
 
   return (
     <dialog
@@ -72,10 +68,10 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="quota-dialog-title" className="text-lg font-bold">
-              Batas Harian &amp; Privasi
+              Kuota CV &amp; Privasi
             </h2>
             <p className="text-xs mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
-              Penuh lagi setiap jam 00.00 WIB. Khusus pemakaian pribadi.
+              Kuota Bikin CV penuh lagi setiap jam 15.00 WIB. Alat lain bebas dipakai tanpa batas harian.
             </p>
           </div>
           <button
@@ -101,7 +97,7 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
         </div>
 
         <div
-          className="flex flex-col gap-3 p-3.5 rounded-[12px]"
+          className="flex flex-col gap-2.5 p-3.5 rounded-[12px]"
           style={{
             background: 'var(--bg-canvas)',
             border: '1px solid var(--border-subtle)'
@@ -109,9 +105,9 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
         >
           <div>
             <div className="flex justify-between text-xs font-medium mb-1">
-              <span>Batas Ukuran File Hari Ini</span>
-              <span className="font-mono-tabular" id="modal-file-quota">
-                {usedMb.toFixed(1)} / {maxMb.toFixed(1)} MB
+              <span>Kuota Bikin CV (/cv)</span>
+              <span className="font-mono-tabular" id="modal-cv-quota">
+                {cvLeft} / {q.cv_max} tersisa
               </span>
             </div>
             <div
@@ -119,60 +115,23 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
               style={{ background: 'var(--bg-muted)' }}
             >
               <div
-                id="modal-file-bar"
+                id="modal-cv-bar"
                 className="h-full rounded-full transition-all"
                 style={{
-                  background: pct >= 95 ? 'var(--danger-fg)' : 'var(--accent)',
-                  width: `${pct}%`
+                  background: cvPct >= 95 ? 'var(--danger-fg)' : 'var(--accent)',
+                  width: `${cvPct}%`
                 }}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-            <div
-              className="p-2 rounded-[8px]"
-              style={{
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)'
-              }}
-            >
-              <div className="text-[0.75rem]" style={{ color: 'var(--ink-secondary)' }}>
-                Bikin CV
-              </div>
-              <div className="font-mono-tabular font-semibold text-sm mt-0.5" id="modal-cv-quota">
-                {cvLeft} / {q.cv_max}
-              </div>
-            </div>
-            <div
-              className="p-2 rounded-[8px]"
-              style={{
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)'
-              }}
-            >
-              <div className="text-[0.75rem]" style={{ color: 'var(--ink-secondary)' }}>
-                QR Code
-              </div>
-              <div className="font-mono-tabular font-semibold text-sm mt-0.5" id="modal-qr-quota">
-                {qrLeft} / {q.qr_max}
-              </div>
-            </div>
-            <div
-              className="p-2 rounded-[8px]"
-              style={{
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)'
-              }}
-            >
-              <div className="text-[0.75rem]" style={{ color: 'var(--ink-secondary)' }}>
-                Tanya Mumu
-              </div>
-              <div className="font-mono-tabular font-semibold text-sm mt-0.5" id="modal-ai-quota">
-                {status.ai_global_exhausted ? 'Habis' : `${aiLeft} / ${q.ai_max}`}
-              </div>
-            </div>
-          </div>
+          <p
+            className="text-xs leading-relaxed"
+            style={{ color: 'var(--ink-secondary)' }}
+          >
+            Alat lain (/pdf, /word, /pas-photo, /compress, /extract, /qr) dan
+            obrolan dengan Mumu tidak dibatasi kuota harian.
+          </p>
         </div>
 
         <div className="text-xs leading-relaxed space-y-1.5" style={{ color: 'var(--ink-secondary)' }}>

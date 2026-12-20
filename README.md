@@ -109,14 +109,12 @@ flowchart LR
 
 ## Daily Quotas and Ephemeral Lifecycle
 
-Daily usage limits reset at `00:00 WIB` (`Asia/Jakarta`) and are tracked per identity (`CF-Connecting-IP` + signed `HttpOnly` `am_did` cookie) with a CGNAT-friendly `3x` soft IP aggregate guard.
+The `/cv` daily quota resets at `15:00 WIB` (`Asia/Jakarta`) and is tracked per identity (`CF-Connecting-IP` + signed `HttpOnly` `am_did` cookie) with a CGNAT-friendly `3x` soft IP aggregate guard.
 
-| Category | Daily Limit / Retention | Scope |
+| Category | Limit / Retention | Scope |
 | --- | --- | --- |
-| File processing size | `15 MB / day` (`15,728,640` bytes) | `/pdf`, `/word`, `/pas-photo`, `/compress`, `/extract` |
-| ATS CV generation | `1 / day` | `/cv` (failed or out-of-scope calls do not burn quota) |
-| QR Code generation | `10 / day` | `/qr` |
-| Free-text AI routing | `20 / day` | Natural-language intent routing in chat |
+| ATS CV generation | `2 / day` (resets `15:00 WIB`) | `/cv` (failed or out-of-scope calls do not burn quota) |
+| All other tools & AI chat | Unlimited daily user quota (`25 MB` max per server upload) | `/pdf`, `/word`, `/pas-photo`, `/compress`, `/extract`, `/qr`, and chat routing |
 | Temporary file TTL | `60 seconds` (`01:00` countdown) | Automatic `ObjectURL` revocation, server reaper purge, and instant `DELETE /api/files/{jobId}` |
 
 > [!NOTE]

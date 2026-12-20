@@ -7,11 +7,11 @@ import (
 )
 
 const (
-	MaxFileBytesPerDay int64 = 15 * 1024 * 1024 // 15 MB (15728640 bytes)
-	MaxCVPerDay        int   = 1
-	MaxQRPerDay        int   = 10
-	MaxAIMsgPerDay     int   = 20
-	SoftIPMultiplier   int   = 3
+	MaxFileBytesPerDay int64 = 0 // unlimited
+	MaxCVPerDay        int   = 2
+	MaxQRPerDay        int   = 0 // unlimited
+	MaxAIMsgPerDay     int   = 0 // unlimited
+	SoftIPMultiplier   int   = 3 // applies to /cv: 3 devices x 2 = 6/day per IP
 
 	CircuitKeyGeminiGlobal = "gemini_global_quota"
 )
@@ -38,15 +38,20 @@ func WIBLocation() *time.Location {
 	return wibLoc
 }
 
-// CurrentWIBDate returns today's date (YYYY-MM-DD) in Asia/Jakarta.
+// CurrentWIBDate returns the quota cycle date (YYYY-MM-DD) in Asia/Jakarta,
+// rolling over daily at 15:00 WIB to align with the Google AI Studio reset window.
 func CurrentWIBDate(now time.Time) string {
-	return now.In(wibLoc).Format("2006-01-02")
+	return now.In(wibLoc).Add(-15 * time.Hour).Format("2006-01-02")
 }
 
-// NextResetWIB returns the next 00:00 WIB timestamp in RFC3339 format.
+// NextResetWIB returns the next 15:00 WIB timestamp.
 func NextResetWIB(now time.Time) time.Time {
 	wibNow := now.In(wibLoc)
-	return time.Date(wibNow.Year(), wibNow.Month(), wibNow.Day()+1, 0, 0, 0, 0, wibLoc)
+	candidate := time.Date(wibNow.Year(), wibNow.Month(), wibNow.Day(), 15, 0, 0, 0, wibLoc)
+	if !wibNow.Before(candidate) {
+		candidate = candidate.AddDate(0, 0, 1)
+	}
+	return candidate
 }
 
 // IPReputation caches VPN/Proxy/Tor/Datacenter detection results for 24h.

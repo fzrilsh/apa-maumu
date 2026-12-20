@@ -252,14 +252,14 @@ describe('pdfEngine', () => {
             ttl_seconds: 60,
             quota: {
               file_bytes_used: 1024,
-              file_bytes_max: 15728640,
+              file_bytes_max: 0,
               cv_used: 0,
-              cv_max: 1,
+              cv_max: 2,
               qr_used: 0,
-              qr_max: 10,
+              qr_max: 0,
               ai_used: 0,
-              ai_max: 20,
-              reset_at_wib: '2026-12-21T00:00:00+07:00'
+              ai_max: 0,
+              reset_at_wib: '2026-12-21T15:00:00+07:00'
             }
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -481,14 +481,14 @@ describe('cvEngine', () => {
           },
           quota: {
             file_bytes_used: 0,
-            file_bytes_max: 15728640,
-            cv_used: 1,
-            cv_max: 1,
+            file_bytes_max: 0,
+            cv_used: 2,
+            cv_max: 2,
             qr_used: 0,
-            qr_max: 10,
+            qr_max: 0,
             ai_used: 0,
-            ai_max: 20,
-            reset_at_wib: '2026-12-21T00:00:00+07:00'
+            ai_max: 0,
+            reset_at_wib: '2026-12-21T15:00:00+07:00'
           }
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }

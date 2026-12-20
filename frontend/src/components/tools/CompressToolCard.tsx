@@ -196,7 +196,7 @@ export function CompressToolCard({
           >
             {file
               ? `Ukuran awal ${formatBytesCompact(file.size)}`
-              : 'Pilih foto atau PDF (maks 15 MB)'}
+              : 'Pilih foto atau PDF (maks 25 MB per file)'}
           </div>
         </div>
         <button

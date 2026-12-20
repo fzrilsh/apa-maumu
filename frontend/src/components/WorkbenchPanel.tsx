@@ -104,9 +104,12 @@ export function WorkbenchPanel({
 
     if (workbench.type === 'file-preview') {
       const f = workbench.file;
+      const matchedPdfPage = f.pageId
+        ? pdfPages.find((p) => p.id === f.pageId)
+        : undefined;
       return (
         <div className="flex flex-col gap-3">
-          <FullFilePreview file={f} />
+          <FullFilePreview file={f} pdfPage={matchedPdfPage} />
           <div
             className="flex items-center justify-between gap-2 text-xs"
             style={{ color: 'var(--ink-secondary)' }}

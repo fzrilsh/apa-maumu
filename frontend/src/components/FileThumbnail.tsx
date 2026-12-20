@@ -1,4 +1,17 @@
+import { useEffect, useState } from 'react';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PreviewFilePayload } from '../types/app';
+import type { PdfPageItem } from '../types/tools';
+import { renderPdfPagePreview } from '../tools';
+
+let previewWorkerInitialized = false;
+function ensurePreviewPdfWorker(): void {
+  if (!previewWorkerInitialized && typeof window !== 'undefined') {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+    previewWorkerInitialized = true;
+  }
+}
 
 export function SamplePageSvg({
   kind = 'doc',
@@ -134,8 +147,131 @@ export function FileThumbnailInner({ file }: { file: PreviewFilePayload }) {
   return <SamplePageSvg kind={file.sampleKind || 'doc'} size="thumb" />;
 }
 
-export function FullFilePreview({ file }: { file: PreviewFilePayload }) {
-  if (file.previewUrl && file.mimeType.startsWith('image/')) {
+export function FullFilePreview({
+  file,
+  pdfPage
+}: {
+  file: PreviewFilePayload;
+  pdfPage?: PdfPageItem;
+}) {
+  const [renderedSrc, setRenderedSrc] = useState<string>('');
+  const [pdfPageCount, setPdfPageCount] = useState<number>(1);
+  const [renderFailed, setRenderFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const isDataImage = Boolean(file.previewUrl?.startsWith('data:image/'));
+  const isBlobPdf = Boolean(
+    !pdfPage &&
+      file.mimeType === 'application/pdf' &&
+      file.previewUrl &&
+      file.previewUrl.startsWith('blob:')
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    setRenderedSrc('');
+    setPdfPageCount(1);
+    setRenderFailed(false);
+
+    if (pdfPage) {
+      setLoading(true);
+      void renderPdfPagePreview(pdfPage, 900)
+        .then((res) => {
+          if (!cancelled) setRenderedSrc(res.dataUrl);
+        })
+        .catch(() => {
+          if (!cancelled) setRenderFailed(true);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (isBlobPdf && file.previewUrl) {
+      setLoading(true);
+      void (async () => {
+        try {
+          ensurePreviewPdfWorker();
+          const task = pdfjsLib.getDocument({ url: file.previewUrl });
+          const pdf = await task.promise;
+          try {
+            if (cancelled) return;
+            setPdfPageCount(pdf.numPages);
+            const firstPage = await pdf.getPage(1);
+            const base = firstPage.getViewport({ scale: 1 });
+            const scale = Math.min(2, 900 / Math.max(base.width, 1));
+            const viewport = firstPage.getViewport({ scale });
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(viewport.width));
+            canvas.height = Math.max(1, Math.round(viewport.height));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) throw new Error('Kanvas tidak tersedia');
+            await firstPage.render({ canvasContext: ctx, viewport }).promise;
+            if (!cancelled) setRenderedSrc(canvas.toDataURL('image/png'));
+          } finally {
+            await pdf.destroy();
+          }
+        } catch {
+          if (!cancelled) setRenderFailed(true);
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setLoading(false);
+    return undefined;
+  }, [pdfPage, isBlobPdf, file.previewUrl]);
+
+  if (pdfPage) {
+    const src = renderedSrc || file.thumbnailDataUrl || (isDataImage ? file.previewUrl : '');
+    if (src) {
+      return (
+        <div
+          className="rounded-[10px] border overflow-hidden flex flex-col items-center justify-center p-2 gap-2"
+          style={{
+            background: 'var(--bg-canvas)',
+            borderColor: 'var(--border-subtle)'
+          }}
+        >
+          <img
+            src={src}
+            alt={`Pratinjau halaman ${file.name}`}
+            width={420}
+            height={560}
+            className="max-w-full max-h-[62dvh] w-auto h-auto object-contain rounded-[6px] bg-white"
+          />
+          {loading && !renderedSrc && (
+            <span className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+              Mempertajam pratinjau halaman...
+            </span>
+          )}
+        </div>
+      );
+    }
+    if (!renderFailed && loading) {
+      return (
+        <div
+          className="rounded-[10px] border p-8 flex items-center justify-center text-xs"
+          style={{
+            background: 'var(--bg-canvas)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--ink-secondary)'
+          }}
+        >
+          Memuat pratinjau halaman...
+        </div>
+      );
+    }
+  }
+
+  if (file.previewUrl && (file.mimeType.startsWith('image/') || isDataImage)) {
     return (
       <div
         className="rounded-[10px] border overflow-hidden flex items-center justify-center p-2"
@@ -154,21 +290,81 @@ export function FullFilePreview({ file }: { file: PreviewFilePayload }) {
       </div>
     );
   }
-  if (file.previewUrl && file.mimeType === 'application/pdf') {
+
+  if (isBlobPdf && file.previewUrl) {
+    const src = renderedSrc || file.thumbnailDataUrl || '';
+    if (src) {
+      return (
+        <div
+          className="rounded-[10px] border overflow-hidden flex flex-col items-center justify-center p-2 gap-2"
+          style={{
+            background: 'var(--bg-canvas)',
+            borderColor: 'var(--border-subtle)'
+          }}
+        >
+          <img
+            src={src}
+            alt={`Pratinjau halaman pertama ${file.name}`}
+            width={420}
+            height={560}
+            className="max-w-full max-h-[58dvh] w-auto h-auto object-contain rounded-[6px] bg-white"
+          />
+          <div className="flex items-center justify-between gap-2 w-full px-1">
+            <span className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+              {pdfPageCount > 1
+                ? `Menampilkan halaman 1 dari ${pdfPageCount}`
+                : 'Pratinjau halaman PDF'}
+            </span>
+            <a
+              href={file.previewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-secondary !min-h-[44px] !py-1 !px-3 !text-xs shrink-0"
+            >
+              Buka PDF
+            </a>
+          </div>
+        </div>
+      );
+    }
+    if (loading && !renderFailed) {
+      return (
+        <div
+          className="rounded-[10px] border p-8 flex items-center justify-center text-xs"
+          style={{
+            background: 'var(--bg-canvas)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--ink-secondary)'
+          }}
+        >
+          Memuat pratinjau PDF...
+        </div>
+      );
+    }
     return (
-      <iframe
-        title={`Pratinjau PDF ${file.name}`}
-        src={file.previewUrl}
-        width="100%"
-        height="480"
-        className="w-full h-[62dvh] rounded-[10px] border"
+      <div
+        className="rounded-[10px] border p-6 flex flex-col items-center justify-center gap-3 text-center"
         style={{
-          borderColor: 'var(--border-subtle)',
-          background: '#FDFCF9'
+          background: 'var(--bg-canvas)',
+          borderColor: 'var(--border-subtle)'
         }}
-      />
+      >
+        <SamplePageSvg kind="doc" size="full" />
+        <span className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+          Pratinjau langsung tidak tersedia untuk PDF ini.
+        </span>
+        <a
+          href={file.previewUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn-secondary !text-xs"
+        >
+          Buka PDF di Tab Baru
+        </a>
+      </div>
     );
   }
+
   if (file.thumbnailDataUrl) {
     return (
       <div

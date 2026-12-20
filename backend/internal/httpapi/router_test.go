@@ -227,7 +227,7 @@ func TestNoRealIPSpoofingCleanQuotaErrorsAndNoBurnOnAIFailure(t *testing.T) {
 	srvNoTrust := NewServer(cfgNoTrust, st, g, gem, wk)
 	routerNoTrust := srvNoTrust.Router()
 
-	// Consume 1x /cv via authorize from RemoteAddr 10.0.0.5
+	// Consume 2x /cv via authorize from RemoteAddr 10.0.0.5
 	req1 := httptest.NewRequest(http.MethodPost, "/api/quota/authorize", bytes.NewBufferString(`{"tool":"cv","size_bytes":0}`))
 	req1.RemoteAddr = "10.0.0.5:1111"
 	req1.Header.Set("X-Forwarded-For", "1.2.3.4")
@@ -238,7 +238,16 @@ func TestNoRealIPSpoofingCleanQuotaErrorsAndNoBurnOnAIFailure(t *testing.T) {
 	}
 	cookie := rec1.Result().Cookies()[0]
 
-	// 2nd /cv attempt trying to spoof X-Forwarded-For & CF-Connecting-IP must still hit 429 with clean Indonesian message
+	req1b := httptest.NewRequest(http.MethodPost, "/api/quota/authorize", bytes.NewBufferString(`{"tool":"cv","size_bytes":0}`))
+	req1b.RemoteAddr = "10.0.0.5:1112"
+	req1b.AddCookie(cookie)
+	rec1b := httptest.NewRecorder()
+	routerNoTrust.ServeHTTP(rec1b, req1b)
+	if rec1b.Code != http.StatusOK {
+		t.Fatalf("second cv authorize should pass under 2x/day limit, got %d", rec1b.Code)
+	}
+
+	// 3rd /cv attempt trying to spoof X-Forwarded-For & CF-Connecting-IP must still hit 429 with clean Indonesian message
 	req2 := httptest.NewRequest(http.MethodPost, "/api/quota/authorize", bytes.NewBufferString(`{"tool":"cv","size_bytes":0}`))
 	req2.RemoteAddr = "10.0.0.5:2222"
 	req2.Header.Set("X-Forwarded-For", "5.6.7.8")
@@ -247,7 +256,7 @@ func TestNoRealIPSpoofingCleanQuotaErrorsAndNoBurnOnAIFailure(t *testing.T) {
 	rec2 := httptest.NewRecorder()
 	routerNoTrust.ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusTooManyRequests {
-		t.Fatalf("expected 429 on 2nd cv even with spoofed headers, got %d", rec2.Code)
+		t.Fatalf("expected 429 on 3rd cv even with spoofed headers, got %d", rec2.Code)
 	}
 	var errBody map[string]any
 	_ = json.Unmarshal(rec2.Body.Bytes(), &errBody)

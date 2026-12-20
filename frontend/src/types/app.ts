@@ -66,6 +66,7 @@ export interface NoticeChatMessage {
 export type ChatMessage = UserChatMessage | NoticeChatMessage | ToolCardMessage;
 
 export interface PreviewFilePayload {
+  pageId?: string;
   name: string;
   sizeBytes: number;
   mimeType: string;

@@ -46,8 +46,6 @@ export function QrToolCard({
   const [encryption, setEncryption] = useState<'WPA' | 'WEP' | 'nopass'>('WPA');
   const [darkColor, setDarkColor] = useState('#1C1B18');
 
-  const qrLeft = Math.max(0, status.quota.qr_max - status.quota.qr_used);
-
   const handleGenerateQr = async () => {
     if (mode === 'url' || mode === 'text') {
       if (!content.trim()) {
@@ -156,11 +154,6 @@ export function QrToolCard({
           style={{ color: 'var(--ink-secondary)' }}
         >
           Tempel tautan, teks, WhatsApp, atau WiFi jadi gambar QR siap pindai.
-          Sisa hari ini:{' '}
-          <strong className="font-mono-tabular">
-            {qrLeft} / {status.quota.qr_max}
-          </strong>
-          .
         </p>
       </div>
 
@@ -326,9 +319,7 @@ export function QrToolCard({
           <button
             type="button"
             className="btn-primary w-full sm:w-auto"
-            disabled={
-              msg.status === 'loading' || status.vpn_blocked || qrLeft <= 0
-            }
+            disabled={msg.status === 'loading' || status.vpn_blocked}
             onClick={handleGenerateQr}
           >
             Buat QR Code

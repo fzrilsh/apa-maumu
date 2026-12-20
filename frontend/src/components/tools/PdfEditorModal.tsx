@@ -36,6 +36,8 @@ const COLOR_SWATCHES = [
   { label: 'Kuning Stabilo', value: '#FACC15' }
 ];
 
+const COMPACT_SWATCHES = COLOR_SWATCHES.slice(0, 4);
+
 function nextAnnId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `ann-${crypto.randomUUID()}`;
@@ -54,6 +56,7 @@ export function PdfEditorModal({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const sigUploadInputRef = useRef<HTMLInputElement | null>(null);
   const sigCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string>('');
@@ -61,13 +64,14 @@ export function PdfEditorModal({
     width: 794,
     height: 1123
   });
+  const [stageWidth, setStageWidth] = useState<number>(595.28);
   const [loadingPreview, setLoadingPreview] = useState(false);
 
   const [annotations, setAnnotations] = useState<PdfAnnotation[]>([]);
   const [mode, setMode] = useState<EditorMode>('select');
   const [activeColor, setActiveColor] = useState('#1C1B18');
   const [fontSizePt, setFontSizePt] = useState(14);
-  const [strokeWidth, setStrokeWidth] = useState(2);
+  const [strokeWidth, setStrokeWidth] = useState(2.5);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
 
@@ -78,12 +82,15 @@ export function PdfEditorModal({
 
   // Pointer interaction state
   const dragStateRef = useRef<{
-    kind: 'create' | 'move';
+    kind: 'create' | 'move' | 'resize';
     startX: number;
     startY: number;
     annId: string;
     origX: number;
     origY: number;
+    origW: number;
+    origH: number;
+    origPoints?: Array<{ x: number; y: number }>;
   } | null>(null);
 
   useEffect(() => {
@@ -95,6 +102,24 @@ export function PdfEditorModal({
       dialog.close();
     }
   }, [open]);
+
+  // Track rendered stage width via ResizeObserver for proportional text rendering
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!open || !el) return;
+    const updateWidth = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setStageWidth(w);
+    };
+    updateWidth();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateWidth);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, [open, page, loadingPreview]);
 
   // Sync draft annotations when opening a page
   useEffect(() => {
@@ -129,6 +154,142 @@ export function PdfEditorModal({
     };
   }, [open, page]);
 
+  const selectAnnotation = (id: string | null) => {
+    setSelectedId(id);
+    if (!id) return;
+    const found = annotations.find((a) => a.id === id);
+    if (!found) return;
+    if (found.color && found.type !== 'whiteout' && found.type !== 'redact') {
+      setActiveColor(found.color);
+    }
+    if (found.type === 'text' && found.fontSizePt) {
+      setFontSizePt(found.fontSizePt);
+    }
+    if (found.strokeWidth) {
+      setStrokeWidth(found.strokeWidth);
+    }
+  };
+
+  const applyColorChange = (color: string) => {
+    setActiveColor(color);
+    if (!selectedId) return;
+    setAnnotations((prev) =>
+      prev.map((a) => {
+        if (a.id !== selectedId) return a;
+        if (a.type === 'whiteout' || a.type === 'redact' || a.type === 'signature' || a.type === 'image') {
+          return a;
+        }
+        return { ...a, color };
+      })
+    );
+  };
+
+  const applyFontSizeChange = (size: number) => {
+    setFontSizePt(size);
+    if (!selectedId) return;
+    setAnnotations((prev) =>
+      prev.map((a) =>
+        a.id === selectedId && a.type === 'text'
+          ? { ...a, fontSizePt: size }
+          : a
+      )
+    );
+  };
+
+  const applyStrokeWidthChange = (sw: number) => {
+    setStrokeWidth(sw);
+    if (!selectedId) return;
+    setAnnotations((prev) =>
+      prev.map((a) =>
+        a.id === selectedId &&
+        (a.type === 'draw' || a.type === 'rect' || a.type === 'line' || a.type === 'arrow')
+          ? { ...a, strokeWidth: sw }
+          : a
+      )
+    );
+  };
+
+  const stepSelectedFontSize = (delta: number) => {
+    if (!selectedId) return;
+    setAnnotations((prev) =>
+      prev.map((a) => {
+        if (a.id !== selectedId || a.type !== 'text') return a;
+        const nextPt = Math.min(64, Math.max(8, (a.fontSizePt || 14) + delta));
+        setFontSizePt(nextPt);
+        return { ...a, fontSizePt: nextPt };
+      })
+    );
+  };
+
+  const toggleSelectedBold = () => {
+    if (!selectedId) return;
+    setAnnotations((prev) =>
+      prev.map((a) => {
+        if (a.id !== selectedId || a.type !== 'text') return a;
+        return {
+          ...a,
+          fontWeight: a.fontWeight === 'bold' ? 'normal' : 'bold'
+        };
+      })
+    );
+  };
+
+  const toggleSelectedItalic = () => {
+    if (!selectedId) return;
+    setAnnotations((prev) =>
+      prev.map((a) => {
+        if (a.id !== selectedId || a.type !== 'text') return a;
+        return {
+          ...a,
+          fontStyle: a.fontStyle === 'italic' ? 'normal' : 'italic'
+        };
+      })
+    );
+  };
+
+  const stepSelectedStroke = (delta: number) => {
+    if (!selectedId) return;
+    setAnnotations((prev) =>
+      prev.map((a) => {
+        if (a.id !== selectedId) return a;
+        const nextSw = Math.min(10, Math.max(1, Number(((a.strokeWidth || 2) + delta).toFixed(1))));
+        setStrokeWidth(nextSw);
+        return { ...a, strokeWidth: nextSw };
+      })
+    );
+  };
+
+  const scaleSelectedBox = (factor: number) => {
+    if (!selectedId) return;
+    setAnnotations((prev) =>
+      prev.map((a) => {
+        if (a.id !== selectedId) return a;
+        const nextW = Math.min(1 - a.x, Math.max(0.04, a.width * factor));
+        const nextH = Math.min(1 - a.y, Math.max(0.03, a.height * factor));
+        const actualFactorX = nextW / Math.max(0.001, a.width);
+        const actualFactorY = nextH / Math.max(0.001, a.height);
+        const uniformFactor =
+          a.type === 'signature' || a.type === 'image'
+            ? Math.min(actualFactorX, actualFactorY)
+            : undefined;
+        const finalW = uniformFactor ? a.width * uniformFactor : nextW;
+        const finalH = uniformFactor ? a.height * uniformFactor : nextH;
+        const scaleX = finalW / Math.max(0.001, a.width);
+        const scaleY = finalH / Math.max(0.001, a.height);
+        const nextPoints = a.points?.map((p) => ({
+          x: a.x + (p.x - a.x) * scaleX,
+          y: a.y + (p.y - a.y) * scaleY
+        }));
+        return {
+          ...a,
+          width: finalW,
+          height: finalH,
+          points: nextPoints
+        };
+      })
+    );
+  };
+
   const toNorm = (clientX: number, clientY: number) => {
     const el = stageRef.current;
     if (!el) return { x: 0, y: 0 };
@@ -141,12 +302,36 @@ export function PdfEditorModal({
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || sigPadOpen) return;
     const targetEl = e.target as HTMLElement;
+    const resizeHandleEl = targetEl.closest<HTMLElement>('[data-resize-handle]');
     const existingAnnEl = targetEl.closest<HTMLElement>('[data-ann-id]');
 
     if (mode === 'select') {
+      if (resizeHandleEl) {
+        const id = resizeHandleEl.dataset.resizeHandle || '';
+        const found = annotations.find((a) => a.id === id);
+        if (found) {
+          e.stopPropagation();
+          selectAnnotation(id);
+          const pt = toNorm(e.clientX, e.clientY);
+          dragStateRef.current = {
+            kind: 'resize',
+            startX: pt.x,
+            startY: pt.y,
+            annId: id,
+            origX: found.x,
+            origY: found.y,
+            origW: found.width,
+            origH: found.height,
+            origPoints: found.points?.map((p) => ({ ...p }))
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
+        return;
+      }
+
       if (existingAnnEl) {
         const id = existingAnnEl.dataset.annId || '';
-        setSelectedId(id);
+        selectAnnotation(id);
         const found = annotations.find((a) => a.id === id);
         if (found && editingTextId !== id) {
           const pt = toNorm(e.clientX, e.clientY);
@@ -156,12 +341,14 @@ export function PdfEditorModal({
             startY: pt.y,
             annId: id,
             origX: found.x,
-            origY: found.y
+            origY: found.y,
+            origW: found.width,
+            origH: found.height
           };
           e.currentTarget.setPointerCapture(e.pointerId);
         }
       } else {
-        setSelectedId(null);
+        selectAnnotation(null);
         setEditingTextId(null);
       }
       return;
@@ -186,12 +373,14 @@ export function PdfEditorModal({
       const newAnn: PdfAnnotation = {
         id,
         type: 'text',
-        x: Math.min(0.75, pt.x),
+        x: Math.min(0.72, pt.x),
         y: Math.min(0.9, pt.y),
         width: 0.28,
         height: 0.08,
         text: 'Tulis teks di sini',
         fontSizePt,
+        fontWeight: 'normal',
+        fontStyle: 'normal',
         color: activeColor
       };
       setAnnotations((prev) => [...prev, newAnn]);
@@ -236,7 +425,9 @@ export function PdfEditorModal({
       startY: pt.y,
       annId: id,
       origX: pt.x,
-      origY: pt.y
+      origY: pt.y,
+      origW: 0.005,
+      origH: 0.005
     };
   };
 
@@ -264,6 +455,44 @@ export function PdfEditorModal({
             };
           }
           return { ...a, x: nextX, y: nextY };
+        })
+      );
+      return;
+    }
+
+    if (d.kind === 'resize') {
+      const dx = pt.x - d.startX;
+      const dy = pt.y - d.startY;
+      setAnnotations((prev) =>
+        prev.map((a) => {
+          if (a.id !== d.annId) return a;
+          let nextW = Math.min(1 - d.origX, Math.max(0.04, d.origW + dx));
+          let nextH = Math.min(1 - d.origY, Math.max(0.03, d.origH + dy));
+
+          if (a.type === 'signature' || a.type === 'image') {
+            const aspect = d.origH / Math.max(0.001, d.origW);
+            const scaleByW = nextW / Math.max(0.001, d.origW);
+            const scaleByH = nextH / Math.max(0.001, d.origH);
+            const chosenScale = Math.abs(dx) >= Math.abs(dy) ? scaleByW : scaleByH;
+            nextW = Math.min(1 - d.origX, Math.max(0.04, d.origW * chosenScale));
+            nextH = nextW * aspect;
+            if (d.origY + nextH > 1) {
+              nextH = 1 - d.origY;
+              nextW = nextH / Math.max(0.001, aspect);
+            }
+          }
+
+          if (d.origPoints && d.origPoints.length > 0) {
+            const sx = nextW / Math.max(0.001, d.origW);
+            const sy = nextH / Math.max(0.001, d.origH);
+            const nextPts = d.origPoints.map((p) => ({
+              x: d.origX + (p.x - d.origX) * sx,
+              y: d.origY + (p.y - d.origY) * sy
+            }));
+            return { ...a, width: nextW, height: nextH, points: nextPts };
+          }
+
+          return { ...a, width: nextW, height: nextH };
         })
       );
       return;
@@ -319,7 +548,10 @@ export function PdfEditorModal({
     dragStateRef.current = null;
   };
 
-  const handleInsertImageFile = (file: File) => {
+  const handleInsertImageFile = (
+    file: File,
+    asType: 'image' | 'signature' = 'image'
+  ) => {
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
@@ -327,22 +559,29 @@ export function PdfEditorModal({
       const img = new Image();
       img.onload = () => {
         const aspect = img.height / Math.max(1, img.width);
-        const w = 0.28;
-        const h = Math.min(0.45, Math.max(0.08, w * aspect * (pageDims.width / Math.max(1, pageDims.height))));
+        const w = asType === 'signature' ? 0.3 : 0.28;
+        const h = Math.min(
+          0.45,
+          Math.max(
+            0.08,
+            w * aspect * (pageDims.width / Math.max(1, pageDims.height))
+          )
+        );
         const id = nextAnnId();
         setAnnotations((prev) => [
           ...prev,
           {
             id,
-            type: 'image',
-            x: 0.36,
-            y: 0.36,
+            type: asType,
+            x: asType === 'signature' ? 0.34 : 0.36,
+            y: asType === 'signature' ? 0.72 : 0.36,
             width: w,
             height: h,
             imageDataUrl: dataUrl
           }
         ]);
         setSelectedId(id);
+        setSigPadOpen(false);
         setMode('select');
       };
       img.src = dataUrl;
@@ -418,6 +657,7 @@ export function PdfEditorModal({
   };
 
   const selectedAnn = annotations.find((a) => a.id === selectedId) || null;
+  const textScale = stageWidth / 595.28;
 
   const toolButtons: Array<{ id: EditorMode; label: string }> = [
     { id: 'select', label: 'Pilih & Geser' },
@@ -510,89 +750,96 @@ export function PdfEditorModal({
 
           {/* Toolbar */}
           <div
-            className="px-4 py-2 border-b flex flex-wrap items-center gap-1.5 shrink-0"
+            className="px-4 py-2 border-b space-y-2 shrink-0"
             style={{
               borderColor: 'var(--border-subtle)',
               background: 'var(--bg-canvas)'
             }}
           >
-            {toolButtons.map((btn) => (
-              <button
-                key={btn.id}
-                type="button"
-                className="preset-btn !min-h-[44px] !py-1.5 !px-2.5 text-xs font-medium"
-                aria-pressed={mode === btn.id}
-                onClick={() => {
-                  setMode(btn.id);
-                  if (btn.id === 'signature') {
-                    setSigPadOpen(true);
-                    setSigHasStroke(false);
-                  } else if (btn.id === 'image') {
-                    imageInputRef.current?.click();
-                  }
-                }}
-              >
-                {btn.label}
-              </button>
-            ))}
-
-            <div className="flex items-center gap-1.5 ml-auto flex-wrap">
-              <span className="text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
-                Warna:
-              </span>
-              {COLOR_SWATCHES.map((sw) => (
+            <div className="pdf-editor-tools-row">
+              {toolButtons.map((btn) => (
                 <button
-                  key={sw.value}
+                  key={btn.id}
                   type="button"
-                  aria-label={`Warna ${sw.label}`}
-                  aria-pressed={activeColor === sw.value}
-                  onClick={() => setActiveColor(sw.value)}
-                  className="w-8 h-8 rounded-full border-2 shrink-0"
-                  style={{
-                    background: sw.value,
-                    borderColor:
-                      activeColor === sw.value
-                        ? 'var(--accent)'
-                        : 'var(--border-control)',
-                    boxShadow:
-                      activeColor === sw.value
-                        ? '0 0 0 2px var(--accent-soft)'
-                        : undefined
+                  className="preset-btn !min-h-[44px] !py-1.5 !px-2.5 text-xs font-medium shrink-0 whitespace-nowrap"
+                  aria-pressed={mode === btn.id}
+                  onClick={() => {
+                    setMode(btn.id);
+                    if (btn.id === 'signature') {
+                      setSigPadOpen(true);
+                      setSigHasStroke(false);
+                    } else if (btn.id === 'image') {
+                      imageInputRef.current?.click();
+                    }
                   }}
-                />
+                >
+                  {btn.label}
+                </button>
               ))}
+            </div>
 
-              <label htmlFor="editor-font-size" className="visually-hidden">
-                Ukuran huruf
-              </label>
-              <select
-                id="editor-font-size"
-                value={fontSizePt}
-                onChange={(e) => setFontSizePt(Number(e.target.value))}
-                className="field-input !w-auto !min-h-[44px] !py-1 !px-2 text-xs"
-                aria-label="Ukuran huruf teks"
-              >
-                <option value={10}>10 pt</option>
-                <option value={12}>12 pt</option>
-                <option value={14}>14 pt</option>
-                <option value={18}>18 pt</option>
-                <option value={24}>24 pt</option>
-              </select>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-xs font-medium" style={{ color: 'var(--ink-secondary)' }}>
+                  Warna:
+                </span>
+                {COLOR_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.value}
+                    type="button"
+                    aria-label={`Warna ${sw.label}`}
+                    aria-pressed={activeColor === sw.value}
+                    onClick={() => applyColorChange(sw.value)}
+                    className="w-8 h-8 rounded-full border-2 shrink-0"
+                    style={{
+                      background: sw.value,
+                      borderColor:
+                        activeColor === sw.value
+                          ? 'var(--accent)'
+                          : 'var(--border-control)',
+                      boxShadow:
+                        activeColor === sw.value
+                          ? '0 0 0 2px var(--accent-soft)'
+                          : undefined
+                    }}
+                  />
+                ))}
+              </div>
 
-              <label htmlFor="editor-stroke-width" className="visually-hidden">
-                Ketebalan garis
-              </label>
-              <select
-                id="editor-stroke-width"
-                value={strokeWidth}
-                onChange={(e) => setStrokeWidth(Number(e.target.value))}
-                className="field-input !w-auto !min-h-[44px] !py-1 !px-2 text-xs"
-                aria-label="Ketebalan garis"
-              >
-                <option value={1.5}>Garis Tipis</option>
-                <option value={2.5}>Garis Sedang</option>
-                <option value={4}>Garis Tebal</option>
-              </select>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <label htmlFor="editor-font-size" className="visually-hidden">
+                  Ukuran huruf
+                </label>
+                <select
+                  id="editor-font-size"
+                  value={fontSizePt}
+                  onChange={(e) => applyFontSizeChange(Number(e.target.value))}
+                  className="field-input !w-auto !min-h-[44px] !py-1 !px-2 text-xs"
+                  aria-label="Ukuran huruf teks"
+                >
+                  {[8, 10, 12, 14, 16, 18, 22, 28, 36, 48].map((pt) => (
+                    <option key={pt} value={pt}>
+                      {pt} pt
+                    </option>
+                  ))}
+                </select>
+
+                <label htmlFor="editor-stroke-width" className="visually-hidden">
+                  Ketebalan garis
+                </label>
+                <select
+                  id="editor-stroke-width"
+                  value={strokeWidth}
+                  onChange={(e) => applyStrokeWidthChange(Number(e.target.value))}
+                  className="field-input !w-auto !min-h-[44px] !py-1 !px-2 text-xs"
+                  aria-label="Ketebalan garis"
+                >
+                  <option value={1.5}>Garis Tipis</option>
+                  <option value={2.5}>Garis Sedang</option>
+                  <option value={4}>Garis Tebal</option>
+                  <option value={6}>Garis Sangat Tebal</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -601,288 +848,314 @@ export function PdfEditorModal({
             className="flex-1 min-h-0 relative overflow-hidden"
             style={{ background: 'var(--bg-muted)' }}
           >
-            <div className="w-full h-full overflow-auto p-4 sm:p-6 pb-20 flex items-start justify-center">
+            <div className="w-full h-full overflow-auto p-4 sm:p-6 pb-28 flex items-start justify-center">
               <div
                 ref={stageRef}
                 onPointerDown={handleStagePointerDown}
                 onPointerMove={handleStagePointerMove}
                 onPointerUp={handleStagePointerUp}
-                className="relative bg-white shadow-md select-none touch-none"
+                className={`relative bg-white shadow-md select-none ${
+                  mode === 'select' ? 'touch-pan-y' : 'touch-none'
+                }`}
                 style={{
                   width: 'min(100%, 720px)',
                   aspectRatio: `${pageDims.width} / ${pageDims.height}`,
                   cursor: mode === 'select' ? 'default' : 'crosshair'
                 }}
               >
-              {previewUrl && (
-                <img
-                  src={previewUrl}
-                  alt={`Halaman ${pageIndex + 1}`}
-                  width={pageDims.width}
-                  height={pageDims.height}
-                  draggable={false}
-                  className="w-full h-full object-contain pointer-events-none block"
-                />
-              )}
+                {previewUrl && (
+                  <img
+                    src={previewUrl}
+                    alt={`Halaman ${pageIndex + 1}`}
+                    width={pageDims.width}
+                    height={pageDims.height}
+                    draggable={false}
+                    className="w-full h-full object-contain pointer-events-none block"
+                  />
+                )}
 
-              {loadingPreview && (
-                <div
-                  className="absolute inset-0 flex items-center justify-center text-xs font-medium"
-                  style={{ background: 'rgba(246, 244, 238, 0.75)' }}
-                >
-                  Memuat pratinjau halaman...
-                </div>
-              )}
-
-              {/* SVG overlay for vector shapes/drawings/highlights */}
-              <svg
-                viewBox="0 0 1000 1000"
-                preserveAspectRatio="none"
-                className="absolute inset-0 w-full h-full pointer-events-none"
-                aria-hidden="true"
-              >
-                {annotations.map((ann) => {
-                  if (ann.type === 'rect') {
-                    return (
-                      <rect
-                        key={ann.id}
-                        x={ann.x * 1000}
-                        y={ann.y * 1000}
-                        width={ann.width * 1000}
-                        height={ann.height * 1000}
-                        fill="none"
-                        stroke={ann.color || '#1C1B18'}
-                        strokeWidth={(ann.strokeWidth || 2) * 2}
-                      />
-                    );
-                  }
-                  if (ann.type === 'whiteout' || ann.type === 'redact') {
-                    return (
-                      <rect
-                        key={ann.id}
-                        x={ann.x * 1000}
-                        y={ann.y * 1000}
-                        width={ann.width * 1000}
-                        height={ann.height * 1000}
-                        fill={ann.type === 'whiteout' ? '#FFFFFF' : '#0D0D0D'}
-                      />
-                    );
-                  }
-                  if (ann.type === 'highlight') {
-                    return (
-                      <rect
-                        key={ann.id}
-                        x={ann.x * 1000}
-                        y={ann.y * 1000}
-                        width={ann.width * 1000}
-                        height={ann.height * 1000}
-                        fill={ann.color || '#FACC15'}
-                        fillOpacity={ann.opacity ?? 0.38}
-                      />
-                    );
-                  }
-                  if (ann.type === 'draw' && ann.points && ann.points.length > 1) {
-                    const d = ann.points
-                      .map(
-                        (p, idx) =>
-                          `${idx === 0 ? 'M' : 'L'} ${p.x * 1000} ${p.y * 1000}`
-                      )
-                      .join(' ');
-                    return (
-                      <path
-                        key={ann.id}
-                        d={d}
-                        fill="none"
-                        stroke={ann.color || '#1C1B18'}
-                        strokeWidth={(ann.strokeWidth || 2) * 2}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    );
-                  }
-                  if (
-                    (ann.type === 'line' || ann.type === 'arrow') &&
-                    ann.points &&
-                    ann.points.length >= 2
-                  ) {
-                    const [p0, p1] = ann.points;
-                    const x1 = p0.x * 1000;
-                    const y1 = p0.y * 1000;
-                    const x2 = p1.x * 1000;
-                    const y2 = p1.y * 1000;
-                    const angle = Math.atan2(y2 - y1, x2 - x1);
-                    const headLen = 18;
-                    const ax1 = x2 - headLen * Math.cos(angle - Math.PI / 6);
-                    const ay1 = y2 - headLen * Math.sin(angle - Math.PI / 6);
-                    const ax2 = x2 - headLen * Math.cos(angle + Math.PI / 6);
-                    const ay2 = y2 - headLen * Math.sin(angle + Math.PI / 6);
-                    return (
-                      <g
-                        key={ann.id}
-                        stroke={ann.color || '#1C1B18'}
-                        strokeWidth={(ann.strokeWidth || 2) * 2}
-                        strokeLinecap="round"
-                      >
-                        <line x1={x1} y1={y1} x2={x2} y2={y2} />
-                        {ann.type === 'arrow' && (
-                          <>
-                            <line x1={x2} y1={y2} x2={ax1} y2={ay1} />
-                            <line x1={x2} y1={y2} x2={ax2} y2={ay2} />
-                          </>
-                        )}
-                      </g>
-                    );
-                  }
-                  return null;
-                })}
-              </svg>
-
-              {/* Interactive bounding boxes & text / image overlays */}
-              {annotations.map((ann) => {
-                const isSelected = selectedId === ann.id;
-                return (
+                {loadingPreview && (
                   <div
-                    key={ann.id}
-                    data-ann-id={ann.id}
-                    style={{
-                      position: 'absolute',
-                      left: `${ann.x * 100}%`,
-                      top: `${ann.y * 100}%`,
-                      width: `${Math.max(2, ann.width * 100)}%`,
-                      height: `${Math.max(2, ann.height * 100)}%`,
-                      outline: isSelected ? '2px dashed var(--accent)' : undefined,
-                      cursor: mode === 'select' ? 'move' : 'inherit'
-                    }}
+                    className="absolute inset-0 flex items-center justify-center text-xs font-medium"
+                    style={{ background: 'rgba(246, 244, 238, 0.75)' }}
                   >
-                    {ann.type === 'text' &&
-                      (editingTextId === ann.id ? (
-                        <textarea
-                          autoFocus
-                          value={ann.text || ''}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setAnnotations((prev) =>
-                              prev.map((a) =>
-                                a.id === ann.id ? { ...a, text: val } : a
-                              )
-                            );
-                          }}
-                          onBlur={() => setEditingTextId(null)}
-                          className="w-full h-full p-1 bg-white/90 border border-[var(--accent)] rounded text-black resize-none"
-                          style={{
-                            fontSize: `${ann.fontSizePt || 14}px`,
-                            color: ann.color || '#1C1B18'
-                          }}
-                          aria-label="Edit teks anotasi"
-                        />
-                      ) : (
-                        <div
-                          onDoubleClick={() => setEditingTextId(ann.id)}
-                          className="w-full h-full leading-tight whitespace-pre-wrap break-words"
-                          style={{
-                            fontSize: `${ann.fontSizePt || 14}px`,
-                            color: ann.color || '#1C1B18',
-                            fontWeight: ann.fontWeight || 'normal'
-                          }}
-                        >
-                          {ann.text}
-                        </div>
-                      ))}
+                    Memuat pratinjau halaman...
+                  </div>
+                )}
 
-                    {(ann.type === 'signature' || ann.type === 'image') &&
-                      ann.imageDataUrl && (
-                        <img
-                          src={ann.imageDataUrl}
-                          alt={
-                            ann.type === 'signature'
-                              ? 'Tanda tangan'
-                              : 'Gambar sisipan'
-                          }
-                          draggable={false}
-                          className="w-full h-full object-contain pointer-events-none"
+                {/* SVG overlay for vector shapes/drawings/highlights */}
+                <svg
+                  viewBox="0 0 1000 1000"
+                  preserveAspectRatio="none"
+                  className="absolute inset-0 w-full h-full pointer-events-none"
+                  aria-hidden="true"
+                >
+                  {annotations.map((ann) => {
+                    if (ann.type === 'rect') {
+                      return (
+                        <rect
+                          key={ann.id}
+                          x={ann.x * 1000}
+                          y={ann.y * 1000}
+                          width={ann.width * 1000}
+                          height={ann.height * 1000}
+                          fill="none"
+                          stroke={ann.color || '#1C1B18'}
+                          strokeWidth={(ann.strokeWidth || 2) * 2}
+                        />
+                      );
+                    }
+                    if (ann.type === 'whiteout' || ann.type === 'redact') {
+                      return (
+                        <rect
+                          key={ann.id}
+                          x={ann.x * 1000}
+                          y={ann.y * 1000}
+                          width={ann.width * 1000}
+                          height={ann.height * 1000}
+                          fill={ann.type === 'whiteout' ? '#FFFFFF' : '#0D0D0D'}
+                        />
+                      );
+                    }
+                    if (ann.type === 'highlight') {
+                      return (
+                        <rect
+                          key={ann.id}
+                          x={ann.x * 1000}
+                          y={ann.y * 1000}
+                          width={ann.width * 1000}
+                          height={ann.height * 1000}
+                          fill={ann.color || '#FACC15'}
+                          fillOpacity={ann.opacity ?? 0.38}
+                        />
+                      );
+                    }
+                    if (ann.type === 'draw' && ann.points && ann.points.length > 1) {
+                      const d = ann.points
+                        .map(
+                          (p, idx) =>
+                            `${idx === 0 ? 'M' : 'L'} ${p.x * 1000} ${p.y * 1000}`
+                        )
+                        .join(' ');
+                      return (
+                        <path
+                          key={ann.id}
+                          d={d}
+                          fill="none"
+                          stroke={ann.color || '#1C1B18'}
+                          strokeWidth={(ann.strokeWidth || 2) * 2}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      );
+                    }
+                    if (
+                      (ann.type === 'line' || ann.type === 'arrow') &&
+                      ann.points &&
+                      ann.points.length >= 2
+                    ) {
+                      const [p0, p1] = ann.points;
+                      const x1 = p0.x * 1000;
+                      const y1 = p0.y * 1000;
+                      const x2 = p1.x * 1000;
+                      const y2 = p1.y * 1000;
+                      const angle = Math.atan2(y2 - y1, x2 - x1);
+                      const headLen = 18;
+                      const ax1 = x2 - headLen * Math.cos(angle - Math.PI / 6);
+                      const ay1 = y2 - headLen * Math.sin(angle - Math.PI / 6);
+                      const ax2 = x2 - headLen * Math.cos(angle + Math.PI / 6);
+                      const ay2 = y2 - headLen * Math.sin(angle + Math.PI / 6);
+                      return (
+                        <g
+                          key={ann.id}
+                          stroke={ann.color || '#1C1B18'}
+                          strokeWidth={(ann.strokeWidth || 2) * 2}
+                          strokeLinecap="round"
+                        >
+                          <line x1={x1} y1={y1} x2={x2} y2={y2} />
+                          {ann.type === 'arrow' && (
+                            <>
+                              <line x1={x2} y1={y2} x2={ax1} y2={ay1} />
+                              <line x1={x2} y1={y2} x2={ax2} y2={ay2} />
+                            </>
+                          )}
+                        </g>
+                      );
+                    }
+                    return null;
+                  })}
+                </svg>
+
+                {/* Interactive bounding boxes & text / image overlays */}
+                {annotations.map((ann) => {
+                  const isSelected = selectedId === ann.id;
+                  const scaledFontPx = Math.max(9, (ann.fontSizePt || 14) * textScale);
+                  return (
+                    <div
+                      key={ann.id}
+                      data-ann-id={ann.id}
+                      className="touch-none"
+                      style={{
+                        position: 'absolute',
+                        left: `${ann.x * 100}%`,
+                        top: `${ann.y * 100}%`,
+                        width: `${Math.max(2, ann.width * 100)}%`,
+                        height: `${Math.max(2, ann.height * 100)}%`,
+                        outline: isSelected ? '2px dashed var(--accent)' : undefined,
+                        cursor: mode === 'select' ? 'move' : 'inherit'
+                      }}
+                    >
+                      {ann.type === 'text' &&
+                        (editingTextId === ann.id ? (
+                          <textarea
+                            autoFocus
+                            value={ann.text || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setAnnotations((prev) =>
+                                prev.map((a) =>
+                                  a.id === ann.id ? { ...a, text: val } : a
+                                )
+                              );
+                            }}
+                            onBlur={() => setEditingTextId(null)}
+                            className="w-full h-full p-1 bg-white/90 border border-[var(--accent)] rounded text-black resize-none"
+                            style={{
+                              fontSize: `${scaledFontPx}px`,
+                              color: ann.color || '#1C1B18',
+                              fontWeight: ann.fontWeight || 'normal',
+                              fontStyle: ann.fontStyle || 'normal'
+                            }}
+                            aria-label="Edit teks anotasi"
+                          />
+                        ) : (
+                          <div
+                            onDoubleClick={() => setEditingTextId(ann.id)}
+                            className="w-full h-full leading-tight whitespace-pre-wrap break-words"
+                            style={{
+                              fontSize: `${scaledFontPx}px`,
+                              color: ann.color || '#1C1B18',
+                              fontWeight: ann.fontWeight || 'normal',
+                              fontStyle: ann.fontStyle || 'normal'
+                            }}
+                          >
+                            {ann.text}
+                          </div>
+                        ))}
+
+                      {(ann.type === 'signature' || ann.type === 'image') &&
+                        ann.imageDataUrl && (
+                          <img
+                            src={ann.imageDataUrl}
+                            alt={
+                              ann.type === 'signature'
+                                ? 'Tanda tangan'
+                                : 'Gambar sisipan'
+                            }
+                            draggable={false}
+                            className="w-full h-full object-contain pointer-events-none"
+                          />
+                        )}
+
+                      {isSelected && mode === 'select' && editingTextId !== ann.id && (
+                        <button
+                          type="button"
+                          data-resize-handle={ann.id}
+                          className="pdf-resize-handle"
+                          aria-label="Ubah ukuran elemen"
                         />
                       )}
-                  </div>
-                );
-              })}
-            </div>
+                    </div>
+                  );
+                })}
+              </div>
 
-            {/* Signature Pad Floating Sheet */}
-            {sigPadOpen && (
-              <div
-                className="fixed inset-0 z-50 flex items-center justify-center p-4"
-                style={{ background: 'rgba(24, 23, 21, 0.5)' }}
-                role="dialog"
-                aria-label="Buat tanda tangan"
-              >
+              {/* Signature Pad Floating Sheet */}
+              {sigPadOpen && (
                 <div
-                  className="tool-card w-full max-w-md space-y-3"
-                  style={{ boxShadow: 'var(--shadow-float)' }}
+                  className="fixed inset-0 z-50 flex items-center justify-center p-4"
+                  style={{ background: 'rgba(24, 23, 21, 0.5)' }}
+                  role="dialog"
+                  aria-label="Buat tanda tangan"
                 >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-bold">Gambar Tanda Tangan</h3>
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      onClick={() => setSigPadOpen(false)}
-                      aria-label="Tutup papan tanda tangan"
-                    >
-                      <svg
-                        width="18"
-                        height="18"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        aria-hidden="true"
-                      >
-                        <path d="M18 6 6 18M6 6l12 12" />
-                      </svg>
-                    </button>
-                  </div>
-                  <p className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-                    Tanda tangan di kotak putih di bawah, lalu tempel ke halaman.
-                  </p>
-                  <canvas
-                    ref={sigCanvasRef}
-                    width={420}
-                    height={180}
-                    onPointerDown={startSigDraw}
-                    onPointerMove={moveSigDraw}
-                    onPointerUp={endSigDraw}
-                    onPointerCancel={endSigDraw}
-                    className="w-full h-44 rounded-[10px] border bg-white touch-none cursor-crosshair"
-                    style={{ borderColor: 'var(--border-control)' }}
-                  />
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      className="btn-secondary !text-xs"
-                      onClick={clearSigPad}
-                    >
-                      Ulangi
-                    </button>
-                    <div className="flex gap-2">
+                  <div
+                    className="tool-card w-full max-w-md space-y-3"
+                    style={{ boxShadow: 'var(--shadow-float)' }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-base font-bold">Gambar Tanda Tangan</h3>
                       <button
                         type="button"
-                        className="btn-secondary !text-xs"
+                        className="btn-icon"
                         onClick={() => setSigPadOpen(false)}
+                        aria-label="Tutup papan tanda tangan"
                       >
-                        Batal
+                        <svg
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          aria-hidden="true"
+                        >
+                          <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
                       </button>
-                      <button
-                        type="button"
-                        className="btn-primary !text-xs"
-                        disabled={!sigHasStroke}
-                        onClick={applySignature}
-                      >
-                        Tempel ke Halaman
-                      </button>
+                    </div>
+                    <p className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+                      Tanda tangan di kotak putih di bawah, atau unggah gambar
+                      tanda tanganmu.
+                    </p>
+                    <canvas
+                      ref={sigCanvasRef}
+                      width={420}
+                      height={180}
+                      onPointerDown={startSigDraw}
+                      onPointerMove={moveSigDraw}
+                      onPointerUp={endSigDraw}
+                      onPointerCancel={endSigDraw}
+                      className="w-full h-44 rounded-[10px] border bg-white touch-none cursor-crosshair"
+                      style={{ borderColor: 'var(--border-control)' }}
+                    />
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          className="btn-secondary !text-xs"
+                          onClick={clearSigPad}
+                        >
+                          Ulangi
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary !text-xs"
+                          onClick={() => sigUploadInputRef.current?.click()}
+                        >
+                          Unggah Gambar
+                        </button>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          className="btn-secondary !text-xs"
+                          onClick={() => setSigPadOpen(false)}
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-primary !text-xs"
+                          disabled={!sigHasStroke}
+                          onClick={applySignature}
+                        >
+                          Tempel ke Halaman
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
             </div>
 
             {selectedAnn && (
@@ -892,31 +1165,180 @@ export function PdfEditorModal({
                 role="region"
                 aria-label="Aksi elemen terpilih"
               >
-                <span className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
-                  Elemen terpilih ({toolLabelByType[selectedAnn.type]})
-                </span>
-                <div className="flex items-center gap-2">
-                  {selectedAnn.type === 'text' && (
+                {/* Top row: label + deselect + delete */}
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-xs font-semibold truncate" style={{ color: 'var(--accent)' }}>
+                    Elemen terpilih ({toolLabelByType[selectedAnn.type]})
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      className="btn-secondary !min-h-[44px] !text-xs"
-                      onClick={() => setEditingTextId(selectedAnn.id)}
+                      className="btn-icon !min-h-[44px] !min-w-[44px]"
+                      onClick={() => {
+                        selectAnnotation(null);
+                        setEditingTextId(null);
+                      }}
+                      aria-label="Selesai memilih"
+                      title="Selesai memilih"
                     >
-                      Ubah Teks
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        aria-hidden="true"
+                      >
+                        <path d="M18 6 6 18M6 6l12 12" />
+                      </svg>
                     </button>
+                    <button
+                      type="button"
+                      className="btn-danger-ghost !min-h-[44px] !text-xs"
+                      onClick={() => {
+                        setAnnotations((prev) =>
+                          prev.filter((a) => a.id !== selectedAnn.id)
+                        );
+                        setSelectedId(null);
+                      }}
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                </div>
+
+                {/* Control row: type-specific size/style/color steppers */}
+                <div className="flex flex-wrap items-center gap-1.5 w-full">
+                  {selectedAnn.type === 'text' && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs font-semibold"
+                        onClick={() => stepSelectedFontSize(-2)}
+                        aria-label="Perkecil huruf"
+                      >
+                        A-
+                      </button>
+                      <span className="font-mono-tabular text-xs font-semibold px-1">
+                        {selectedAnn.fontSizePt || 14} pt
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs font-semibold"
+                        onClick={() => stepSelectedFontSize(2)}
+                        aria-label="Perbesar huruf"
+                      >
+                        A+
+                      </button>
+                      <button
+                        type="button"
+                        className="preset-btn !min-h-[44px] !px-3 !py-1 text-xs font-bold"
+                        aria-pressed={selectedAnn.fontWeight === 'bold'}
+                        onClick={toggleSelectedBold}
+                        aria-label="Tebalkan teks"
+                      >
+                        B
+                      </button>
+                      <button
+                        type="button"
+                        className="preset-btn !min-h-[44px] !px-3 !py-1 text-xs italic font-serif"
+                        aria-pressed={selectedAnn.fontStyle === 'italic'}
+                        onClick={toggleSelectedItalic}
+                        aria-label="Miringkan teks"
+                      >
+                        I
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs"
+                        onClick={() => setEditingTextId(selectedAnn.id)}
+                      >
+                        Ubah Teks
+                      </button>
+                    </>
                   )}
-                  <button
-                    type="button"
-                    className="btn-danger-ghost !min-h-[44px] !text-xs"
-                    onClick={() => {
-                      setAnnotations((prev) =>
-                        prev.filter((a) => a.id !== selectedAnn.id)
-                      );
-                      setSelectedId(null);
-                    }}
-                  >
-                    Hapus Elemen
-                  </button>
+
+                  {(selectedAnn.type === 'signature' ||
+                    selectedAnn.type === 'image' ||
+                    selectedAnn.type === 'rect' ||
+                    selectedAnn.type === 'highlight' ||
+                    selectedAnn.type === 'whiteout' ||
+                    selectedAnn.type === 'redact' ||
+                    selectedAnn.type === 'draw' ||
+                    selectedAnn.type === 'line' ||
+                    selectedAnn.type === 'arrow') && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        className="btn-secondary !min-h-[44px] !min-w-[44px] !px-2.5 !text-xs font-bold"
+                        onClick={() => scaleSelectedBox(0.85)}
+                        aria-label="Perkecil ukuran elemen"
+                      >
+                        -
+                      </button>
+                      <span className="text-xs font-medium px-1">Ukuran</span>
+                      <button
+                        type="button"
+                        className="btn-secondary !min-h-[44px] !min-w-[44px] !px-2.5 !text-xs font-bold"
+                        onClick={() => scaleSelectedBox(1.15)}
+                        aria-label="Perbesar ukuran elemen"
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+
+                  {(selectedAnn.type === 'rect' ||
+                    selectedAnn.type === 'draw' ||
+                    selectedAnn.type === 'line' ||
+                    selectedAnn.type === 'arrow') && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs"
+                        onClick={() => stepSelectedStroke(-1)}
+                        aria-label="Tipiskan garis"
+                      >
+                        Garis -
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs"
+                        onClick={() => stepSelectedStroke(1)}
+                        aria-label="Tebalkan garis"
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+
+                  {(selectedAnn.type === 'text' ||
+                    selectedAnn.type === 'rect' ||
+                    selectedAnn.type === 'highlight' ||
+                    selectedAnn.type === 'draw' ||
+                    selectedAnn.type === 'line' ||
+                    selectedAnn.type === 'arrow') && (
+                    <div className="flex items-center gap-1.5 ml-auto">
+                      {COMPACT_SWATCHES.map((sw) => (
+                        <button
+                          key={`sel-${sw.value}`}
+                          type="button"
+                          aria-label={`Ubah warna ke ${sw.label}`}
+                          aria-pressed={selectedAnn.color === sw.value}
+                          onClick={() => applyColorChange(sw.value)}
+                          className="w-7 h-7 rounded-full border-2 shrink-0"
+                          style={{
+                            background: sw.value,
+                            borderColor:
+                              selectedAnn.color === sw.value
+                                ? 'var(--accent)'
+                                : 'var(--border-control)'
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -930,7 +1352,20 @@ export function PdfEditorModal({
             aria-label="Pilih gambar atau cap untuk disisipkan ke PDF"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) handleInsertImageFile(f);
+              if (f) handleInsertImageFile(f, 'image');
+              e.target.value = '';
+            }}
+          />
+
+          <input
+            ref={sigUploadInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="visually-hidden"
+            aria-label="Unggah gambar tanda tangan"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleInsertImageFile(f, 'signature');
               e.target.value = '';
             }}
           />

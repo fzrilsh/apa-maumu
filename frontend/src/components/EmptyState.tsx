@@ -41,9 +41,6 @@ export function EmptyState({
     return () => window.clearTimeout(timer);
   }, [isPoking]);
 
-  const fileLimitReached =
-    status.quota.file_bytes_used >= status.quota.file_bytes_max;
-
   let baseMood: MumuMood = 'ramah';
   let baseSpeech = MUMU_TIPS[tipIndex];
   let baseTone: 'default' | 'warn' | 'danger' = 'default';
@@ -56,10 +53,6 @@ export function EmptyState({
     baseMood = 'maaf';
     baseSpeech = 'Alat kode seperti PDF & Pas Foto tetap siap kok!';
     baseTone = 'warn';
-  } else if (fileLimitReached) {
-    baseMood = 'maaf';
-    baseSpeech = 'Batas file hari ini penuh, coba QR Code ya.';
-    baseTone = 'danger';
   }
 
   const activeReaction = reactionOverride || hoverReaction;

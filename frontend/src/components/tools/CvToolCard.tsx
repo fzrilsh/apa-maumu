@@ -160,7 +160,7 @@ export function CvToolCard({
             style={{ color: 'var(--ink-secondary)' }}
           >
             Unggah CV lama (PDF, Word, foto, atau teks) atau isi data di bawah,
-            nanti dirapikan jadi file Word (.docx) 1 kolom yang mudah diedit ulang (1x sehari).
+            nanti dirapikan jadi file Word (.docx) 1 kolom yang mudah diedit ulang (2x sehari, reset jam 15.00 WIB).
           </p>
         </div>
         <button

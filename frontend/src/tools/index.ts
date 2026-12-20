@@ -5,6 +5,7 @@ export {
   createBlankPdfPage,
   createTextPdfPage,
   renderPdfPagePreview,
+  readJpegExifOrientation,
   buildMergedPdf
 } from './pdfEngine';
 export { compressFile } from './compressEngine';

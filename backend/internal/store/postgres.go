@@ -301,18 +301,10 @@ func (s *PostgresStore) CleanupExpired(ctx context.Context, now time.Time) (int6
 	return tag1.RowsAffected() + tag2.RowsAffected(), nil
 }
 
-// applyQuotaDelta validates individual and CGNAT-friendly soft IP aggregate limits,
-// returning clean user-facing Indonesian rejection reasons without internal error prefixes.
-func applyQuotaDelta(u QuotaUsage, ipFileBytes int64, ipCV, ipQR, ipAI int, req QuotaRequest) (QuotaUsage, string, error) {
+// applyQuotaDelta enforces the 2x/day /cv quota (and CGNAT-friendly 3x soft IP guard),
+// while keeping file tools, QR, and AI chat routing free of daily user quotas.
+func applyQuotaDelta(u QuotaUsage, _ int64, ipCV, _, _ int, req QuotaRequest) (QuotaUsage, string, error) {
 	if req.AIAction {
-		if u.AIMsgCount+1 > MaxAIMsgPerDay {
-			msg := "Batas 20 pesan AI per hari sudah tercapai."
-			return u, msg, ErrQuotaExceeded
-		}
-		if ipAI+1 > MaxAIMsgPerDay*SoftIPMultiplier {
-			msg := "Batas pemakaian AI harian dari jaringan ini sudah tercapai."
-			return u, msg, ErrQuotaExceeded
-		}
 		u.AIMsgCount++
 		return u, "", nil
 	}
@@ -320,48 +312,21 @@ func applyQuotaDelta(u QuotaUsage, ipFileBytes int64, ipCV, ipQR, ipAI int, req 
 	switch req.Tool {
 	case "cv":
 		if u.CVCount+1 > MaxCVPerDay {
-			msg := "Batas pembuatan CV 1x per hari sudah tercapai."
+			msg := "Batas pembuatan CV 2x per hari sudah tercapai. Penuh lagi jam 15.00 WIB."
 			return u, msg, ErrQuotaExceeded
 		}
 		if ipCV+1 > MaxCVPerDay*SoftIPMultiplier {
-			msg := "Batas pembuatan CV harian dari jaringan ini sudah tercapai."
+			msg := "Batas pembuatan CV harian dari jaringan ini sudah tercapai. Penuh lagi jam 15.00 WIB."
 			return u, msg, ErrQuotaExceeded
-		}
-		if req.SizeBytes > 0 {
-			if u.FileBytesUsed+req.SizeBytes > MaxFileBytesPerDay {
-				msg := "Kuota ukuran file harian maksimal 15 MB sudah tercapai."
-				return u, msg, ErrQuotaExceeded
-			}
-			if ipFileBytes+req.SizeBytes > MaxFileBytesPerDay*int64(SoftIPMultiplier) {
-				msg := "Kuota ukuran file harian dari jaringan ini sudah tercapai."
-				return u, msg, ErrQuotaExceeded
-			}
-			u.FileBytesUsed += req.SizeBytes
 		}
 		u.CVCount++
 		return u, "", nil
 
 	case "qr":
-		if u.QRCount+1 > MaxQRPerDay {
-			msg := "Batas pembuatan QR Code 10x per hari sudah tercapai."
-			return u, msg, ErrQuotaExceeded
-		}
-		if ipQR+1 > MaxQRPerDay*SoftIPMultiplier {
-			msg := "Batas pembuatan QR Code harian dari jaringan ini sudah tercapai."
-			return u, msg, ErrQuotaExceeded
-		}
 		u.QRCount++
 		return u, "", nil
 
 	case "pdf", "word", "pas-photo", "compress", "extract":
-		if u.FileBytesUsed+req.SizeBytes > MaxFileBytesPerDay {
-			msg := "Kuota file harian maksimal 15 MB sudah tercapai."
-			return u, msg, ErrQuotaExceeded
-		}
-		if ipFileBytes+req.SizeBytes > MaxFileBytesPerDay*int64(SoftIPMultiplier) {
-			msg := "Kuota file harian dari jaringan ini sudah tercapai."
-			return u, msg, ErrQuotaExceeded
-		}
 		u.FileBytesUsed += req.SizeBytes
 		return u, "", nil
 

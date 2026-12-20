@@ -6,14 +6,7 @@ interface GlobalGuardBannerProps {
 }
 
 export function GlobalGuardBanner({ status }: GlobalGuardBannerProps) {
-  const fileLimitReached =
-    status.quota.file_bytes_used >= status.quota.file_bytes_max;
-
-  if (
-    !status.vpn_blocked &&
-    !status.ai_global_exhausted &&
-    !fileLimitReached
-  ) {
+  if (!status.vpn_blocked && !status.ai_global_exhausted) {
     return null;
   }
 
@@ -49,23 +42,6 @@ export function GlobalGuardBanner({ status }: GlobalGuardBannerProps) {
                 Fitur Bikin CV dan obrolan bebas lagi istirahat sebentar. Alat
                 lain seperti Ubah ke PDF, Rapikan Word, Pas Foto, Kecilin File,
                 Salin Teks Foto, dan Buat QR tetap bisa dipakai.
-              </span>
-            </div>
-          </div>
-        )}
-
-        {!status.vpn_blocked && fileLimitReached && (
-          <div className="status-banner danger items-center" role="alert">
-            <div className="shrink-0">
-              <MumuMascot mood="maaf" size={42} />
-            </div>
-            <div>
-              <strong className="block">
-                Batas kirim file hari ini (15 MB) sudah penuh
-              </strong>
-              <span>
-                Besok jam 00.00 WIB batasnya penuh lagi ya. Alat Bikin QR Code
-                masih bisa kamu pakai.
               </span>
             </div>
           </div>
