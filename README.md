@@ -1,6 +1,6 @@
 # Apa Mau-mu
 
-Superapp PWA berbasis percakapan dan perintah slash (`/`) untuk menyelesaikan pekerjaan mikro harian dalam satu layar, tanpa login dan dengan penghapusan file otomatis dalam 5 menit.
+Superapp PWA berbasis percakapan dan perintah slash (`/`) untuk menyelesaikan pekerjaan mikro harian dalam satu layar, tanpa login dan dengan penghapusan file otomatis dalam 1 menit.
 
 ## Status Repositori
 
