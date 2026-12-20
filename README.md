@@ -25,7 +25,7 @@
 
 <p align="center">
   <a href="https://apamaumu.fazrilsh.com">
-    <img src="frontend/public/og-image.png" alt="Apa Mau-mu preview featuring Mumu mascot and seven slash-command tools" width="840" />
+    <img src="frontend/public/og-image.png" alt="Apa Mau-mu preview featuring Mumu mascot and single-screen command bar" width="840" />
   </a>
 </p>
 
