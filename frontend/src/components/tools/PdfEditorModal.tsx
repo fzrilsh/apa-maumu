@@ -596,60 +596,24 @@ export function PdfEditorModal({
             </div>
           </div>
 
-          {selectedAnn && (
-            <div
-              className="px-4 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                background: 'var(--accent-soft)'
-              }}
-            >
-              <span className="font-medium" style={{ color: 'var(--accent)' }}>
-                Elemen terpilih ({toolLabelByType[selectedAnn.type]})
-              </span>
-              <div className="flex items-center gap-2">
-                {selectedAnn.type === 'text' && (
-                  <button
-                    type="button"
-                    className="btn-secondary !min-h-[38px] !text-xs"
-                    onClick={() => setEditingTextId(selectedAnn.id)}
-                  >
-                    Ubah Teks
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn-danger-ghost !min-h-[38px] !text-xs"
-                  onClick={() => {
-                    setAnnotations((prev) =>
-                      prev.filter((a) => a.id !== selectedAnn.id)
-                    );
-                    setSelectedId(null);
-                  }}
-                >
-                  Hapus Elemen
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Main Interactive Page Canvas */}
+          {/* Main Interactive Page Canvas Viewport Wrapper */}
           <div
-            className="flex-1 min-h-0 overflow-auto p-4 sm:p-6 flex items-start justify-center relative"
+            className="flex-1 min-h-0 relative overflow-hidden"
             style={{ background: 'var(--bg-muted)' }}
           >
-            <div
-              ref={stageRef}
-              onPointerDown={handleStagePointerDown}
-              onPointerMove={handleStagePointerMove}
-              onPointerUp={handleStagePointerUp}
-              className="relative bg-white shadow-md select-none touch-none"
-              style={{
-                width: 'min(100%, 720px)',
-                aspectRatio: `${pageDims.width} / ${pageDims.height}`,
-                cursor: mode === 'select' ? 'default' : 'crosshair'
-              }}
-            >
+            <div className="w-full h-full overflow-auto p-4 sm:p-6 pb-20 flex items-start justify-center">
+              <div
+                ref={stageRef}
+                onPointerDown={handleStagePointerDown}
+                onPointerMove={handleStagePointerMove}
+                onPointerUp={handleStagePointerUp}
+                className="relative bg-white shadow-md select-none touch-none"
+                style={{
+                  width: 'min(100%, 720px)',
+                  aspectRatio: `${pageDims.width} / ${pageDims.height}`,
+                  cursor: mode === 'select' ? 'default' : 'crosshair'
+                }}
+              >
               {previewUrl && (
                 <img
                   src={previewUrl}
@@ -916,6 +880,43 @@ export function PdfEditorModal({
                       </button>
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+            </div>
+
+            {selectedAnn && (
+              <div
+                id="pdf-editor-selection-bar"
+                className="pdf-editor-selection-bar"
+                role="region"
+                aria-label="Aksi elemen terpilih"
+              >
+                <span className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
+                  Elemen terpilih ({toolLabelByType[selectedAnn.type]})
+                </span>
+                <div className="flex items-center gap-2">
+                  {selectedAnn.type === 'text' && (
+                    <button
+                      type="button"
+                      className="btn-secondary !min-h-[44px] !text-xs"
+                      onClick={() => setEditingTextId(selectedAnn.id)}
+                    >
+                      Ubah Teks
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-danger-ghost !min-h-[44px] !text-xs"
+                    onClick={() => {
+                      setAnnotations((prev) =>
+                        prev.filter((a) => a.id !== selectedAnn.id)
+                      );
+                      setSelectedId(null);
+                    }}
+                  >
+                    Hapus Elemen
+                  </button>
                 </div>
               </div>
             )}

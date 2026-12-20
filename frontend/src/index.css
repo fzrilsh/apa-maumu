@@ -431,6 +431,26 @@ dialog.pdf-editor-dialog[open] {
   flex-direction: column;
 }
 
+.pdf-editor-selection-bar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  border: 1.5px solid var(--accent);
+  box-shadow: var(--shadow-float);
+}
+
 /* Controls */
 .btn-icon {
   min-width: 44px;
