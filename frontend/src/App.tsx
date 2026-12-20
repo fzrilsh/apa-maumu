@@ -1079,7 +1079,6 @@ export function App() {
       >
         <Header
           status={status}
-          hasMessages={messages.length > 0}
           theme={theme}
           onResetSession={handleResetSession}
           onOpenQuota={() => {
@@ -1348,9 +1347,10 @@ export function App() {
             <Composer
               status={status}
               lockedToolId={lockedToolId}
+              hasMessages={messages.length > 0}
               attachedFiles={attachedFiles}
               isSending={isSendingChat}
-              onUnlockTool={() => setLockedToolId(null)}
+              onResetSession={handleResetSession}
               onSelectSlashTool={(toolId) => lockAndOpenTool(toolId, true)}
               onPickFiles={(files) => {
                 void ingestFiles(files);

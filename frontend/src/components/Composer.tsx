@@ -11,9 +11,10 @@ import { ToolIcon } from './ToolIcon';
 interface ComposerProps {
   status: AppStatusResponse;
   lockedToolId: ToolId | null;
+  hasMessages: boolean;
   attachedFiles: AttachedFileItem[];
   isSending?: boolean;
-  onUnlockTool: () => void;
+  onResetSession: () => void;
   onSelectSlashTool: (toolId: ToolId) => void;
   onPickFiles: (files: File[]) => void;
   onRemoveAttachedFile: (id: string) => void;
@@ -24,9 +25,10 @@ interface ComposerProps {
 export function Composer({
   status,
   lockedToolId,
+  hasMessages,
   attachedFiles,
   isSending = false,
-  onUnlockTool,
+  onResetSession,
   onSelectSlashTool,
   onPickFiles,
   onRemoveAttachedFile,
@@ -248,43 +250,63 @@ export function Composer({
             handleSubmit();
           }}
         >
-          {lockedTool && (
+          {(lockedTool || hasMessages) && (
             <div
               id="locked-tool-bar"
               className="flex items-center justify-between gap-2 pb-2 mb-1.5 border-b px-1"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
-              <div className="flex items-center gap-2 min-w-0">
+              {lockedTool ? (
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    id="locked-tool-cmd"
+                    className="font-mono-tabular text-xs font-semibold px-2 py-0.5 rounded-[6px]"
+                    style={{
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent)'
+                    }}
+                  >
+                    {lockedTool.cmd}
+                  </span>
+                  <span
+                    id="locked-tool-desc"
+                    className="text-xs font-medium truncate"
+                    style={{ color: 'var(--ink-secondary)' }}
+                  >
+                    {lockedTool.name}
+                  </span>
+                </div>
+              ) : (
                 <span
-                  id="locked-tool-cmd"
-                  className="font-mono-tabular text-xs font-semibold px-2 py-0.5 rounded-[6px]"
-                  style={{
-                    background: 'var(--accent-soft)',
-                    color: 'var(--accent)'
-                  }}
-                >
-                  {lockedTool.cmd}
-                </span>
-                <span
-                  id="locked-tool-desc"
-                  className="text-xs font-medium truncate"
+                  className="text-xs font-medium"
                   style={{ color: 'var(--ink-secondary)' }}
                 >
-                  {lockedTool.name}
+                  Obrolan aktif
                 </span>
-              </div>
+              )}
               <button
                 type="button"
-                id="unlock-tool-btn"
-                onClick={onUnlockTool}
-                className="min-w-[44px] min-h-[44px] px-2.5 rounded-[8px] text-xs font-medium"
-                style={{
-                  color: 'var(--ink-secondary)',
-                  background: 'var(--bg-muted)'
-                }}
-                aria-label="Ganti alat lain"
+                id="new-session-btn"
+                onClick={onResetSession}
+                className="btn-icon shrink-0"
+                style={{ background: 'var(--bg-muted)' }}
+                aria-label="Mulai ulang dan bersihkan obrolan"
+                title="Mulai ulang"
               >
-                Ganti
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
               </button>
             </div>
           )}

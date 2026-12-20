@@ -3,7 +3,6 @@ import { MumuLogoMark } from './MumuMascot';
 
 interface HeaderProps {
   status: AppStatusResponse;
-  hasMessages: boolean;
   theme: 'light' | 'dark';
   onResetSession: () => void;
   onOpenQuota: () => void;
@@ -12,7 +11,6 @@ interface HeaderProps {
 
 export function Header({
   status,
-  hasMessages,
   theme,
   onResetSession,
   onOpenQuota,
@@ -68,32 +66,6 @@ export function Header({
               </span>
             )}
           </button>
-
-          {hasMessages && (
-            <button
-              type="button"
-              id="new-session-btn"
-              onClick={onResetSession}
-              className="btn-icon"
-              aria-label="Mulai ulang dan bersihkan obrolan"
-              title="Mulai ulang"
-            >
-              <svg
-                width="19"
-                height="19"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                <path d="M3 3v5h5" />
-              </svg>
-            </button>
-          )}
 
           <button
             type="button"
