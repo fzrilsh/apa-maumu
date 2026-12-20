@@ -84,16 +84,18 @@ See [SECURITY.md](./SECURITY.md) for the full security policy and responsible di
    ```
 3. Open `http://127.0.0.1:8080`.
 
-### Option B: Single-Container Docker Compose
+### Option B: Single-Container Docker Compose (Pre-built GHCR Image)
 
 1. Copy `.env.example` to `.env` and fill in your `DATABASE_URL`, `APP_HMAC_SECRET`, `GEMINI_API_KEY`, and optional Turnstile/IP check credentials:
    ```bash
    cp .env.example .env
    ```
-2. Pull the pre-built image from GHCR and start the container (or pass `--build` to compile locally):
+2. Pull the pre-built `ghcr.io/fzrilsh/apa-maumu:latest` image (built by GitHub Actions on every push to `main`) and start the container:
    ```bash
    docker compose pull && docker compose up -d
    ```
+
+If you want to build locally from source instead of pulling from GHCR, run `docker compose up -d --build`.
 
 The `apamaumu-app` container runs as a non-root user (`uid 1000`) with `mem_limit: 512m`, `cpus: "0.75"`, and a `100m` tmpfs mount at `/tmp/apamaumu`.
 
