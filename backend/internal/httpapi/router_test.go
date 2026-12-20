@@ -53,7 +53,7 @@ func setupTestServer(t *testing.T, geminiHandler http.HandlerFunc) (http.Handler
 		TrustCFHeaders: true,
 		TempDir:        t.TempDir(),
 		StaticDir:      staticDir,
-		GitHubRepoURL:  "https://github.com/apa-maumu/apa-maumu",
+		GitHubRepoURL:  "https://github.com/fzrilsh/apa-maumu",
 	}
 
 	st := store.NewMemoryStore()

@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a bug in Apa Mau-mu (UI, tool engine, worker, or API guard).
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and which tool or endpoint is affected.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - /pdf
+        - /word
+        - /cv
+        - /pas-photo
+        - /compress
+        - /extract
+        - /qr
+        - Backend / Quota / Security
+        - PWA / Mobile Layout
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Upload or type ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser / Device / OS
+      placeholder: e.g. Chrome Android, Safari iOS, Desktop macOS

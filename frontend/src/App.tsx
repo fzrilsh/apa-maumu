@@ -184,6 +184,16 @@ export function App() {
     }
   }, [theme]);
 
+  // Dynamic document title synced to active locked tool
+  useEffect(() => {
+    if (lockedToolId) {
+      const tool = getToolById(lockedToolId);
+      document.title = `${tool.name} | Apa Mau-mu`;
+    } else {
+      document.title = 'Apa Mau-mu | Satu Layar untuk Pekerjaan Harian';
+    }
+  }, [lockedToolId]);
+
   // Breakpoint listener
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1024px)');

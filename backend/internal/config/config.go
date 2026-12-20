@@ -74,7 +74,7 @@ func Load() Config {
 		CookieSecure:       parseBool(os.Getenv("COOKIE_SECURE"), false),
 		TempDir:            getEnvOrDefault("TEMP_DIR", "/tmp/apamaumu"),
 		StaticDir:          staticDir,
-		GitHubRepoURL:      getEnvOrDefault("GITHUB_REPO_URL", "https://github.com/apa-maumu/apa-maumu"),
+		GitHubRepoURL:      getEnvOrDefault("GITHUB_REPO_URL", "https://github.com/fzrilsh/apa-maumu"),
 	}
 }
 

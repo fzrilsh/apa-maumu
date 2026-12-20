@@ -25,11 +25,11 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
-    # On VPS, attach to the existing Docker network shared with infra-postgres-1 and infra-cloudflared-1:
-    # networks:
-    #   - infra_net
+    # Attached to the existing Docker network shared with infra-postgres-1 and infra-cloudflared-1:
+    networks:
+      - infra_internal
 
-# networks:
-#   infra_net:
-#     external: true
-#     name: infra_default
+networks:
+  infra_internal:
+    external: true
+    name: infra_internal

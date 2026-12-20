@@ -1,0 +1,26 @@
+name: New Tool Proposal
+description: Propose a new deterministic or hybrid micro-tool for the slash command registry.
+title: "[Tool]: /"
+labels: ["tool-proposal", "enhancement"]
+body:
+  - type: input
+    id: command
+    attributes:
+      label: Proposed slash command
+      placeholder: e.g. /merge-audio or /resize-photo
+    validations:
+      required: true
+  - type: textarea
+    id: execution_model
+    attributes:
+      label: Execution approach (Code-First)
+      description: Can this run deterministically in the browser (JS/WASM), or does it require a server worker or AI?
+    validations:
+      required: true
+  - type: textarea
+    id: inputs_outputs
+    attributes:
+      label: Inputs, outputs, and Indonesian UI labels
+      description: What files or text does the user provide, and what downloadable result do they get?
+    validations:
+      required: true

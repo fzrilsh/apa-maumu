@@ -24,7 +24,8 @@ export function Header({
     status.quota.file_bytes_max - status.quota.file_bytes_used
   );
   const isDark = theme === 'dark';
-  const repoUrl = status.github_repo_url || 'https://github.com';
+  const repoUrl =
+    status.github_repo_url || 'https://github.com/fzrilsh/apa-maumu';
 
   return (
     <header className="app-header">

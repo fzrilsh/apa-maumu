@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest an improvement to an existing tool or user experience.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: User problem to solve
+      description: Describe the everyday task friction you want to improve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should this work inside the single-screen chat and slash command flow?
+    validations:
+      required: true
