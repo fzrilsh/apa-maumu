@@ -4,6 +4,7 @@ import type {
   ChatApiResponse,
   CompressLevel,
   CvInputPayload,
+  CvReviewNotes,
   CvStructuredData,
   QuotaAuthorizeRequest,
   QuotaAuthorizeResponse,
@@ -116,7 +117,12 @@ export async function sendChat(req: ChatApiRequest): Promise<ChatApiResponse> {
 export async function requestCvPolish(
   input: CvInputPayload,
   turnstileToken?: string
-): Promise<{ cvData: CvStructuredData; reply: string; quota: QuotaSnapshot }> {
+): Promise<{
+  cvData: CvStructuredData;
+  reviewNotes?: CvReviewNotes;
+  reply: string;
+  quota: QuotaSnapshot;
+}> {
   const shortInstruction = input.roleTitle.trim()
     ? `Susun dan rapikan CV kerja lengkap untuk posisi ${input.roleTitle.trim()}`
     : 'Susun dan rapikan CV kerja lengkap sesuai data terlampir';
@@ -139,6 +145,7 @@ export async function requestCvPolish(
 
   return {
     cvData: response.cv_data,
+    reviewNotes: response.review_notes,
     reply: response.reply,
     quota: response.quota
   };

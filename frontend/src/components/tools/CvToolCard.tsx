@@ -515,6 +515,80 @@ export function CvToolCard({
         onRetry={handleBuildCv}
         onAnnounce={onAnnounce}
       />
+
+      {(() => {
+        const notes = msg.cvResult?.reviewNotes;
+        const filtered = notes?.filteredOut?.filter(Boolean) || [];
+        const improved = notes?.improvements?.filter(Boolean) || [];
+        const suggestions = notes?.suggestions?.filter(Boolean) || [];
+        const refinedList = [...filtered, ...improved];
+        if (refinedList.length === 0 && suggestions.length === 0) {
+          return null;
+        }
+        return (
+          <section
+            aria-label="Catatan Evaluasi Mumu"
+            className="mt-3 p-3.5 rounded-[12px] border space-y-3"
+            style={{
+              background: 'var(--bg-canvas)',
+              borderColor: 'var(--border-subtle)'
+            }}
+          >
+            <div className="flex items-center gap-2.5">
+              <MumuMascot mood="senang" size={32} className="shrink-0" />
+              <div>
+                <h3 className="text-sm font-semibold">Catatan Evaluasi Mumu</h3>
+                <p
+                  className="text-xs"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  Ringkasan bagian yang dirapikan agar CV lebih kuat di seleksi
+                  kerja.
+                </p>
+              </div>
+            </div>
+
+            {refinedList.length > 0 && (
+              <div>
+                <div
+                  className="text-xs font-semibold mb-1"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  Yang disaring &amp; dirapikan
+                </div>
+                <ul
+                  className="list-disc pl-4 space-y-1 text-xs leading-relaxed"
+                  style={{ color: 'var(--ink-primary)' }}
+                >
+                  {refinedList.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {suggestions.length > 0 && (
+              <div
+                className="p-2.5 rounded-[8px] border"
+                style={{
+                  background: 'var(--warn-bg)',
+                  borderColor: 'var(--warn-border)',
+                  color: 'var(--warn-fg)'
+                }}
+              >
+                <div className="text-xs font-semibold mb-1">
+                  Saran sebelum kirim lamaran
+                </div>
+                <ul className="list-disc pl-4 space-y-1 text-xs leading-relaxed">
+                  {suggestions.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </article>
   );
 }

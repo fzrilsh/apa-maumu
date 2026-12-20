@@ -448,6 +448,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	if chatResp.CVData != nil {
 		resp["cv_data"] = chatResp.CVData
 	}
+	if chatResp.ReviewNotes != nil {
+		resp["review_notes"] = chatResp.ReviewNotes
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 

@@ -245,10 +245,10 @@ func TestGeminiCircuitBreakerAfterThreeConsecutive429(t *testing.T) {
 }
 
 func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
-	// 1) Verify both /cv and route systemInstruction payloads embed antislop, tech terminology, & Harvard ATS rules
+	// 1) Verify both /cv and route systemInstruction payloads embed recruiter evaluator, curator, XYZ/STAR, & antislop rules
 	cvPayload := buildGeminiPayload(ChatRequest{Mode: "cv", Message: "buat cv admin"}, "gemini-3.5-flash-lite")
 	cvSys := cvPayload["systemInstruction"].(map[string]any)["parts"].([]map[string]string)[0]["text"]
-	for _, want := range []string{"ANTISLOP", "HARVARD", "DILARANG mengarang fakta", "em dash", "visioner", "Mengelola", "Semoga membantu!", "projects", "skillGroups", "achievements", "TALL stack", "tumpukan TALL"} {
+	for _, want := range []string{"Technical Recruiter", "XYZ / STAR", "filteredOut", "improvements", "suggestions", "educationFirst", "TALL stack", "tumpukan TALL", "em dash", "visioner"} {
 		if !strings.Contains(cvSys, want) {
 			t.Fatalf("expected cv systemInstruction to contain %q", want)
 		}
@@ -281,12 +281,12 @@ func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
 		}
 	}
 
-	// 2) Verify parseGeminiResponse deterministically strips em dashes, spaced en-dashes, and double hyphens across all Harvard fields
+	// 2) Verify parseGeminiResponse deterministically strips em dashes, spaced en-dashes, and double hyphens across CVData and review_notes
 	rawCVEnvelope := []byte(`{
 		"candidates": [{
 			"content": {
 				"parts": [{
-					"text": "{\"in_scope\":true,\"reply\":\"CV rapi \u2014 siap dicek.\",\"cv_data\":{\"fullName\":\"Raka Pratama\",\"roleTitle\":\"Software Engineer\",\"summary\":\"Berpengalaman membangun layanan web \u2014 rapi dan terstruktur -- siap produksi.\",\"experiences\":[{\"role\":\"Backend Engineer\",\"company\":\"Toko Jaya\",\"period\":\"2024\",\"bullets\":[\"Membangun API Go \u2014 cepat dan aman\",\"Memeriksa query \u2013 optimasi indeks\"]}],\"projects\":[{\"name\":\"Apa Mau-mu \u2014 PWA\",\"techOrRole\":\"Go & React\",\"period\":\"2026\",\"link\":\"https://apamaumu.fazrilsh.com\",\"bullets\":[\"Merancang arsitektur single-container \u2014 hemat RAM\"]}],\"education\":[{\"degree\":\"S1 Informatika\",\"institution\":\"ITB\",\"period\":\"2020-2024\",\"details\":\"Lulus tepat waktu \u2014 tugas akhir sistem terdistribusi\"}],\"skills\":[],\"skillGroups\":[{\"category\":\"Bahasa \u2014 Framework\",\"items\":[\"Go\",\"TypeScript \u2013 React\"]}],\"achievements\":[\"Juara 1 Lomba Web \u2014 tingkat provinsi\"]}}"
+					"text": "{\"in_scope\":true,\"reply\":\"CV rapi \u2014 siap dicek.\",\"cv_data\":{\"fullName\":\"Raka Pratama\",\"roleTitle\":\"Software Engineer\",\"educationFirst\":true,\"summary\":\"Berpengalaman membangun layanan web \u2014 rapi dan terstruktur -- siap produksi.\",\"experiences\":[{\"role\":\"Backend Engineer\",\"company\":\"Toko Jaya\",\"period\":\"2024\",\"bullets\":[\"Membangun API Go \u2014 cepat dan aman\",\"Memeriksa query \u2013 optimasi indeks\"]}],\"projects\":[{\"name\":\"Apa Mau-mu \u2014 PWA\",\"techOrRole\":\"Go & React\",\"period\":\"2026\",\"link\":\"https://apamaumu.fazrilsh.com\",\"bullets\":[\"Merancang arsitektur single-container \u2014 hemat RAM\"]}],\"education\":[{\"degree\":\"S1 Informatika\",\"institution\":\"ITB\",\"period\":\"2020-2024\",\"details\":\"Lulus tepat waktu \u2014 tugas akhir sistem terdistribusi\"}],\"skills\":[],\"skillGroups\":[{\"category\":\"Bahasa \u2014 Framework\",\"items\":[\"Go\",\"TypeScript \u2013 React\"]}],\"achievements\":[\"Juara 1 Lomba Web \u2014 tingkat provinsi\"]},\"review_notes\":{\"filteredOut\":[\"Umur dan status nikah \u2014 dihapus\",\"Hobi gaming\",\"Klaim pekerja keras\",\"Skill MS Word\",\"Item ke-5 harus terpotong\"],\"improvements\":[\"Mengubah kalimat pasif \u2014 menjadi poin aktif\"],\"suggestions\":[\"Tambahkan jumlah pengguna aktif pada proyek Apa Mau-mu \u2014 jika ada\"]}}"
 				}]
 			}
 		}]
@@ -295,6 +295,12 @@ func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
 	cvOut, err := parseGeminiResponse("cv", rawCVEnvelope)
 	if err != nil {
 		t.Fatalf("parseGeminiResponse cv error: %v", err)
+	}
+	if !cvOut.CVData.EducationFirst {
+		t.Fatalf("expected educationFirst=true preserved")
+	}
+	if cvOut.ReviewNotes == nil || len(cvOut.ReviewNotes.FilteredOut) != 4 || len(cvOut.ReviewNotes.Improvements) != 1 || len(cvOut.ReviewNotes.Suggestions) != 1 {
+		t.Fatalf("expected review_notes clamped to max 4 items per list, got %+v", cvOut.ReviewNotes)
 	}
 	if len(cvOut.CVData.Projects) != 1 || len(cvOut.CVData.SkillGroups) != 1 || len(cvOut.CVData.Achievements) != 1 || len(cvOut.CVData.Skills) != 2 {
 		t.Fatalf("expected projects, skillGroups, achievements, and fallback skills populated, got %+v", cvOut.CVData)
@@ -310,6 +316,9 @@ func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
 		cvOut.CVData.SkillGroups[0].Category,
 		cvOut.CVData.SkillGroups[0].Items[1],
 		cvOut.CVData.Achievements[0],
+		cvOut.ReviewNotes.FilteredOut[0],
+		cvOut.ReviewNotes.Improvements[0],
+		cvOut.ReviewNotes.Suggestions[0],
 	}
 	for _, text := range checks {
 		if strings.Contains(text, "\u2014") || strings.Contains(text, " \u2013 ") || strings.Contains(text, " -- ") {

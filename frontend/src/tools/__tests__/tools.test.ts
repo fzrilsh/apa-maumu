@@ -375,6 +375,15 @@ describe('cvEngine', () => {
     expect(docXml).not.toContain('<w:tbl>');
     expect(docXml).not.toContain('<w:cols w:num="2"');
     expect(docXml).not.toContain('\u2014');
+
+    // Default ordering (educationFirst omitted/false): PENGALAMAN KERJA before PENDIDIKAN
+    expect(docXml.indexOf('PENGALAMAN KERJA')).toBeLessThan(docXml.indexOf('PENDIDIKAN'));
+
+    // Fresh graduate ordering (educationFirst: true): PENDIDIKAN before PENGALAMAN KERJA
+    const gradOutput = await renderCvDocx({ ...sampleCv, educationFirst: true });
+    const gradZip = await JSZip.loadAsync(await gradOutput.docxBlob.arrayBuffer());
+    const gradXml = await gradZip.file('word/document.xml')!.async('string');
+    expect(gradXml.indexOf('PENDIDIKAN')).toBeLessThan(gradXml.indexOf('PENGALAMAN KERJA'));
   });
 
   it('extracts CV text cleanly from .txt, .rtf, real .docx, and real 10-page .pdf files (capped at 18000 chars)', async () => {
@@ -465,6 +474,11 @@ describe('cvEngine', () => {
             ],
             skills: ['Microsoft Excel', 'Pencatatan Stok']
           },
+          review_notes: {
+            filteredOut: ['Menghapus status nikah dan hobi umum'],
+            improvements: ['Mengubah kalimat pasif menjadi poin kerja aktif'],
+            suggestions: ['Tambahkan rata-rata jumlah SKU yang dicatat per minggu']
+          },
           quota: {
             file_bytes_used: 0,
             file_bytes_max: 15728640,
@@ -498,6 +512,11 @@ describe('cvEngine', () => {
     expect(res.structuredData.phone).toBe('081999888777');
     expect(res.structuredData.location).toBe('Bandung');
     expect(res.structuredData.linkedinOrPortfolio).toBe('linkedin.com/in/rakapratama');
+    expect(res.reviewNotes?.filteredOut).toEqual(['Menghapus status nikah dan hobi umum']);
+    expect(res.reviewNotes?.improvements).toEqual(['Mengubah kalimat pasif menjadi poin kerja aktif']);
+    expect(res.reviewNotes?.suggestions).toEqual([
+      'Tambahkan rata-rata jumlah SKU yang dicatat per minggu'
+    ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     const outZip = await JSZip.loadAsync(await res.docxBlob.arrayBuffer());

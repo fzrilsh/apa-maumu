@@ -236,7 +236,8 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
     );
   }
 
-  if (data.experiences && data.experiences.length > 0) {
+  const appendExperienceSection = () => {
+    if (!data.experiences || data.experiences.length === 0) return;
     children.push(makeDocxSectionHeading('PENGALAMAN KERJA'));
     for (const exp of data.experiences) {
       const roleCompany = [exp.role, exp.company].filter(Boolean).join(' | ');
@@ -246,9 +247,10 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
         children.push(makeBulletParagraph(bullet));
       }
     }
-  }
+  };
 
-  if (data.projects && data.projects.length > 0) {
+  const appendProjectsSection = () => {
+    if (!data.projects || data.projects.length === 0) return;
     children.push(makeDocxSectionHeading('PROYEK UNGGULAN'));
     for (const proj of data.projects) {
       const metaParts = [proj.techOrRole?.trim(), proj.link?.trim()]
@@ -262,9 +264,10 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
         children.push(makeBulletParagraph(bullet));
       }
     }
-  }
+  };
 
-  if (data.education && data.education.length > 0) {
+  const appendEducationSection = () => {
+    if (!data.education || data.education.length === 0) return;
     children.push(makeDocxSectionHeading('PENDIDIKAN'));
     for (const edu of data.education) {
       const eduTitle = [edu.degree, edu.institution].filter(Boolean).join(' | ');
@@ -285,6 +288,16 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
         );
       }
     }
+  };
+
+  if (data.educationFirst) {
+    appendEducationSection();
+    appendExperienceSection();
+    appendProjectsSection();
+  } else {
+    appendExperienceSection();
+    appendProjectsSection();
+    appendEducationSection();
   }
 
   const validGroups = (data.skillGroups || []).filter(
@@ -644,13 +657,14 @@ export async function buildCvDocuments(
     );
   }
 
-  const { cvData, reply, quota } = await requestCvPolish(input, turnstileToken);
+  const { cvData, reviewNotes, reply, quota } = await requestCvPolish(input, turnstileToken);
   const mergedData = mergeContactFallbacks(input, cvData);
   const rendered = await renderCvDocx(mergedData);
 
   return {
     ...rendered,
     structuredData: mergedData,
+    reviewNotes,
     reply,
     updatedQuota: quota
   };

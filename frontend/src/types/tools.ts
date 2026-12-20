@@ -240,6 +240,12 @@ export interface CvSkillGroup {
   items: string[];
 }
 
+export interface CvReviewNotes {
+  filteredOut?: string[];
+  improvements?: string[];
+  suggestions?: string[];
+}
+
 export interface CvStructuredData {
   fullName: string;
   roleTitle: string;
@@ -248,6 +254,7 @@ export interface CvStructuredData {
   location?: string;
   linkedinOrPortfolio?: string;
   summary: string;
+  educationFirst?: boolean;
   experiences: CvExperienceItem[];
   projects?: CvProjectItem[];
   education: CvEducationItem[];
@@ -274,6 +281,7 @@ export interface CvBuildResult {
   docxBlob: Blob;
   docxFileName: string;
   structuredData: CvStructuredData;
+  reviewNotes?: CvReviewNotes;
   reply?: string;
   updatedQuota?: QuotaSnapshot;
 }
@@ -293,5 +301,6 @@ export interface ChatApiResponse {
   reply: string;
   suggested_tool?: ToolId;
   cv_data?: CvStructuredData;
+  review_notes?: CvReviewNotes;
   quota: QuotaSnapshot;
 }

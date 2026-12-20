@@ -272,6 +272,31 @@ export function WorkbenchPanel({
               </div>
             )}
 
+            {structured?.educationFirst &&
+              structured.education &&
+              structured.education.length > 0 && (
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wide mb-1">
+                    Pendidikan
+                  </div>
+                  <div className="space-y-1.5">
+                    {structured.education.map((edu, i) => (
+                      <div key={`edu-first-${i}`} className="text-xs">
+                        <div className="font-semibold">
+                          {edu.degree} - {edu.institution}{' '}
+                          {edu.period && (
+                            <span style={{ color: '#57534A' }}>({edu.period})</span>
+                          )}
+                        </div>
+                        {edu.details && (
+                          <div style={{ color: '#57534A' }}>{edu.details}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
             <div>
               <div className="text-xs font-bold uppercase tracking-wide mb-1">
                 {structured ? 'Pengalaman Kerja' : 'Pengalaman & Pendidikan'}
@@ -337,28 +362,30 @@ export function WorkbenchPanel({
               </div>
             )}
 
-            {structured?.education && structured.education.length > 0 && (
-              <div>
-                <div className="text-xs font-bold uppercase tracking-wide mb-1">
-                  Pendidikan
-                </div>
-                <div className="space-y-1.5">
-                  {structured.education.map((edu, i) => (
-                    <div key={`edu-${i}`} className="text-xs">
-                      <div className="font-semibold">
-                        {edu.degree} - {edu.institution}{' '}
-                        {edu.period && (
-                          <span style={{ color: '#57534A' }}>({edu.period})</span>
+            {!structured?.educationFirst &&
+              structured?.education &&
+              structured.education.length > 0 && (
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wide mb-1">
+                    Pendidikan
+                  </div>
+                  <div className="space-y-1.5">
+                    {structured.education.map((edu, i) => (
+                      <div key={`edu-${i}`} className="text-xs">
+                        <div className="font-semibold">
+                          {edu.degree} - {edu.institution}{' '}
+                          {edu.period && (
+                            <span style={{ color: '#57534A' }}>({edu.period})</span>
+                          )}
+                        </div>
+                        {edu.details && (
+                          <div style={{ color: '#57534A' }}>{edu.details}</div>
                         )}
                       </div>
-                      {edu.details && (
-                        <div style={{ color: '#57534A' }}>{edu.details}</div>
-                      )}
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
             <div>
               <div className="text-xs font-bold uppercase tracking-wide mb-1">
