@@ -121,7 +121,44 @@ export interface WordFormatResult {
 // ---------------------------------------------------------------------------
 // 3. /pdf
 // ---------------------------------------------------------------------------
-export type PdfPageSourceKind = 'image' | 'pdf' | 'text' | 'office';
+export type PdfPageSourceKind = 'image' | 'pdf' | 'text' | 'office' | 'blank';
+export type PdfRotation = 0 | 90 | 180 | 270;
+export type PdfPageNumberPosition = 'none' | 'bottom-center' | 'bottom-right';
+export type PdfAnnotationType =
+  | 'text'
+  | 'signature'
+  | 'highlight'
+  | 'draw'
+  | 'rect'
+  | 'line'
+  | 'arrow'
+  | 'whiteout'
+  | 'redact'
+  | 'image';
+
+export interface PdfAnnotation {
+  id: string;
+  type: PdfAnnotationType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text?: string;
+  fontSizePt?: number;
+  fontWeight?: 'normal' | 'bold';
+  fontStyle?: 'normal' | 'italic';
+  color?: string;
+  strokeWidth?: number;
+  opacity?: number;
+  points?: Array<{ x: number; y: number }>;
+  imageDataUrl?: string;
+}
+
+export interface PdfBuildOptions {
+  outputName?: string;
+  pageNumbers?: PdfPageNumberPosition;
+  pageNumberFormat?: 'simple' | 'of-total';
+}
 
 export interface PdfPageItem {
   id: string;
@@ -136,6 +173,8 @@ export interface PdfPageItem {
   pdfBytes?: Uint8Array;
   pageIndex?: number;
   imageFile?: File;
+  rotation?: PdfRotation;
+  annotations?: PdfAnnotation[];
   remoteJob?: {
     jobId: string;
     deleteUrl: string;

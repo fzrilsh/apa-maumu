@@ -8,7 +8,9 @@ import {
 import type {
   AppStatusResponse,
   CvInputPayload,
+  PdfAnnotation,
   PdfPageItem,
+  PdfRotation,
   QuotaSnapshot,
   ToolId
 } from './types/tools';
@@ -774,6 +776,51 @@ export function App() {
     });
   }, []);
 
+  const handleRotatePdfPage = useCallback(
+    (pageId: string) => {
+      setPdfPages((prev) =>
+        prev.map((p) => {
+          if (p.id !== pageId) return p;
+          const nextRot = (((p.rotation || 0) + 90) % 360) as PdfRotation;
+          announce(`${p.name} diputar ke ${nextRot} derajat.`);
+          return { ...p, rotation: nextRot };
+        })
+      );
+    },
+    [announce]
+  );
+
+  const handleDuplicatePdfPage = useCallback(
+    (pageId: string) => {
+      setPdfPages((prev) => {
+        const idx = prev.findIndex((p) => p.id === pageId);
+        if (idx < 0) return prev;
+        const src = prev[idx];
+        const copy: PdfPageItem = {
+          ...src,
+          id: nextId('page-dup'),
+          annotations: src.annotations
+            ? src.annotations.map((a) => ({ ...a }))
+            : undefined
+        };
+        const next = [...prev];
+        next.splice(idx + 1, 0, copy);
+        announce(`${src.name} diduplikat.`);
+        return next;
+      });
+    },
+    [announce]
+  );
+
+  const handleSavePdfAnnotations = useCallback(
+    (pageId: string, annotations: PdfAnnotation[]) => {
+      setPdfPages((prev) =>
+        prev.map((p) => (p.id === pageId ? { ...p, annotations } : p))
+      );
+    },
+    []
+  );
+
   const handleResetSession = useCallback(() => {
     chatRequestSeqRef.current += 1;
     setIsSendingChat(false);
@@ -1124,6 +1171,9 @@ export function App() {
                             pages={pdfPages}
                             onMovePage={handleMovePdfPage}
                             onReorderToIndex={handleReorderPdfToIndex}
+                            onRotatePage={handleRotatePdfPage}
+                            onDuplicatePage={handleDuplicatePdfPage}
+                            onSavePageAnnotations={handleSavePdfAnnotations}
                             onRemovePage={handleRemovePdfPage}
                             onAppendPages={(newPages) =>
                               setPdfPages((prev) => [...prev, ...newPages])
@@ -1324,6 +1374,9 @@ export function App() {
             photoState={photoState}
             onMovePdfPage={handleMovePdfPage}
             onReorderPdfIndex={handleReorderPdfToIndex}
+            onRotatePdfPage={handleRotatePdfPage}
+            onDuplicatePdfPage={handleDuplicatePdfPage}
+            onRemovePdfPage={handleRemovePdfPage}
             onOpenWorkbench={setWorkbench}
             onClose={() => setWorkbench(null)}
           />

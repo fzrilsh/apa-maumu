@@ -21,10 +21,10 @@ export const TOOLS: ToolDefinition[] = [
   {
     id: 'pdf',
     cmd: '/pdf',
-    name: 'Ubah ke PDF',
-    shortDesc: 'Foto & file jadi 1 PDF',
-    menuDesc: 'Gabung foto, PDF, Word, atau catatan lalu atur urutannya',
-    mumuHint: 'Mau gabung foto atau dokumen? Pratinjaunya langsung kelihatan!',
+    name: 'Olah & Edit PDF',
+    shortDesc: 'Gabung, atur, tanda tangan & edit',
+    menuDesc: 'Gabung, urutkan, putar, ambil halaman, tanda tangan, atau edit isi PDF',
+    mumuHint: 'Mau gabung, putar, tanda tangan, atau edit halaman PDF? Semua bisa di sini!',
     requiresAI: false,
     usesFileQuota: true,
     acceptFiles: 'image/jpeg,image/png,image/webp,application/pdf,.docx,.pptx,.xlsx,.txt,.md'

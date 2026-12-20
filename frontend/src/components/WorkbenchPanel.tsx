@@ -15,6 +15,9 @@ interface WorkbenchPanelProps {
   photoState: PasPhotoState;
   onMovePdfPage: (pageId: string, direction: 'up' | 'down') => void;
   onReorderPdfIndex: (pageId: string, targetIndex: number) => void;
+  onRotatePdfPage?: (pageId: string) => void;
+  onDuplicatePdfPage?: (pageId: string) => void;
+  onRemovePdfPage?: (pageId: string) => void;
   onOpenWorkbench: (payload: WorkbenchPayload) => void;
   onClose: () => void;
 }
@@ -28,6 +31,9 @@ export function WorkbenchPanel({
   photoState,
   onMovePdfPage,
   onReorderPdfIndex,
+  onRotatePdfPage,
+  onDuplicatePdfPage,
+  onRemovePdfPage,
   onOpenWorkbench,
   onClose
 }: WorkbenchPanelProps) {
@@ -137,13 +143,16 @@ export function WorkbenchPanel({
             className="text-xs mb-3 leading-relaxed"
             style={{ color: 'var(--ink-secondary)' }}
           >
-            Ketuk pratinjau halaman untuk memperbesar, atau geser untuk mengatur
-            urutan.
+            Ketuk pratinjau halaman untuk memperbesar, putar, duplikat, atau
+            geser untuk mengatur urutan.
           </p>
           <PdfReorderList
             pages={pdfPages}
             onMove={onMovePdfPage}
             onReorderToIndex={onReorderPdfIndex}
+            onRotate={onRotatePdfPage}
+            onDuplicate={onDuplicatePdfPage}
+            onRemove={onRemovePdfPage}
             onPreview={(file) =>
               onOpenWorkbench({
                 type: 'file-preview',

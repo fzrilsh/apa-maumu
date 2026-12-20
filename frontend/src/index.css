@@ -417,6 +417,20 @@ dialog.mobile-sheet[open] {
   flex-direction: column;
 }
 
+dialog.pdf-editor-dialog {
+  width: min(1040px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  height: min(92dvh, 920px);
+  max-height: 92dvh;
+  margin: auto;
+  border-radius: var(--radius-card);
+}
+
+dialog.pdf-editor-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
 /* Controls */
 .btn-icon {
   min-width: 44px;

@@ -2,7 +2,9 @@ export { generateQrCode } from './qrEngine';
 export { formatWordDocument } from './wordEngine';
 export {
   importPdfPages,
+  createBlankPdfPage,
   createTextPdfPage,
+  renderPdfPagePreview,
   buildMergedPdf
 } from './pdfEngine';
 export { compressFile } from './compressEngine';
