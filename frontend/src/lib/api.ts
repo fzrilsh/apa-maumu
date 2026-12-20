@@ -117,29 +117,13 @@ export async function requestCvPolish(
   input: CvInputPayload,
   turnstileToken?: string
 ): Promise<{ cvData: CvStructuredData; reply: string; quota: QuotaSnapshot }> {
-  const summaryParts = [
-    input.fullName.trim() ? `Nama: ${input.fullName.trim()}` : '',
-    input.roleTitle.trim() ? `Posisi: ${input.roleTitle.trim()}` : '',
-    input.email?.trim() ? `Email: ${input.email.trim()}` : '',
-    input.phone?.trim() ? `HP: ${input.phone.trim()}` : '',
-    input.location?.trim() ? `Lokasi: ${input.location.trim()}` : '',
-    input.rawExperienceText.trim()
-      ? `Pengalaman & Pendidikan:\n${input.rawExperienceText.trim()}`
-      : '',
-    input.rawSkillsText.trim()
-      ? `Keahlian:\n${input.rawSkillsText.trim()}`
-      : '',
-    input.targetJobDesc?.trim()
-      ? `Target Lowongan:\n${input.targetJobDesc.trim()}`
-      : '',
-    input.existingCvText?.trim()
-      ? `Isi CV Lama:\n${input.existingCvText.trim()}`
-      : ''
-  ].filter(Boolean);
+  const shortInstruction = input.roleTitle.trim()
+    ? `Susun dan rapikan CV kerja lengkap untuk posisi ${input.roleTitle.trim()}`
+    : 'Susun dan rapikan CV kerja lengkap sesuai data terlampir';
 
   const response = await sendChat({
     mode: 'cv',
-    message: summaryParts.join('\n\n'),
+    message: shortInstruction,
     locked_tool: 'cv',
     cv_input: input,
     turnstile_token: turnstileToken

@@ -320,7 +320,29 @@ describe('cvEngine', () => {
         }
       ],
       skills: ['TypeScript', 'React', 'Tailwind CSS', 'Pengujian Otomatis'],
-      certifications: ['Google Mobile Web Specialist']
+      projects: [
+        {
+          name: 'Platform E-Commerce Lokal',
+          techOrRole: 'React, TypeScript, Go',
+          period: '2024',
+          link: 'github.com/budi/shop',
+          bullets: [
+            'Membangun alur checkout satu halaman dengan validasi keranjang secara waktu nyata.'
+          ]
+        }
+      ],
+      skillGroups: [
+        {
+          category: 'Bahasa & Kerangka Kerja',
+          items: ['TypeScript', 'React', 'Next.js']
+        },
+        {
+          category: 'Alat & Pengujian',
+          items: ['Vitest', 'Docker', 'Git']
+        }
+      ],
+      certifications: ['Google Mobile Web Specialist'],
+      achievements: ['Juara 2 Hackathon Inovasi Digital 2023']
     };
 
     const output = await renderCvPdfAndDocx(sampleCv);
@@ -339,19 +361,26 @@ describe('cvEngine', () => {
     expect(docXml).toContain('Budi Santoso');
     expect(docXml).toContain('PENGALAMAN KERJA');
     expect(docXml).toContain('PT Karya Digital');
+    expect(docXml).toContain('PROYEK UNGGULAN');
+    expect(docXml).toContain('Platform E-Commerce Lokal');
     expect(docXml).toContain('KEAHLIAN');
+    expect(docXml).toContain('Bahasa &amp; Kerangka Kerja: ');
+    expect(docXml).toContain('TypeScript, React, Next.js');
+    expect(docXml).toContain('PRESTASI &amp; ORGANISASI');
+    expect(docXml).toContain('Juara 2 Hackathon Inovasi Digital 2023');
     expect(docXml).not.toContain('<w:tbl>');
     expect(docXml).not.toContain('<w:cols w:num="2"');
   });
 
-  it('extracts CV text cleanly from .txt, .rtf, real .docx, and real .pdf files (capped at 8500 chars)', async () => {
-    // 1. Plain text & 8500 char cap
-    const longText = `Raka Pratama\nAdmin Gudang\n${'Pengalaman input stok Excel. '.repeat(400)}`;
+  it('extracts CV text cleanly from .txt, .rtf, real .docx, and real 10-page .pdf files (capped at 18000 chars)', async () => {
+    // 1. Plain text & 18000 char cap
+    const longText = `Raka Pratama\nAdmin Gudang\n${'Pengalaman input stok Excel. '.repeat(800)}`;
     const txtFile = new File([longText], 'cv-lama.txt', { type: 'text/plain' });
     const txtRes = await extractCvSourceText(txtFile);
     expect(txtRes.sourceType).toBe('text');
     expect(txtRes.text).toContain('Raka Pratama');
-    expect(txtRes.text.length).toBeLessThanOrEqual(8500);
+    expect(txtRes.text.length).toBeGreaterThan(8500);
+    expect(txtRes.text.length).toBeLessThanOrEqual(18000);
 
     // 2. RTF stripping
     const rtfBody = '{\\rtf1\\ansi{\\fonttbl\\f0 Calibri;} Sinta Dewi\\par Staff Administrasi Jakarta\\par }';
@@ -384,29 +413,25 @@ describe('cvEngine', () => {
     expect(docxRes.text).toContain('Admin Operasional (2022 - 2025)');
     expect(docxRes.text).toContain('Mengelola arsip faktur & rekap stok bulanan.');
 
-    // 4. Real selectable .pdf extraction
+    // 4. Real selectable multi-page .pdf extraction (reads up to 10 pages)
     const pdfDoc = await PDFDocument.create();
-    const page = pdfDoc.addPage([595, 842]);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    page.drawText('Budi Santoso - Frontend Developer Jakarta Selatan', {
-      x: 50,
-      y: 780,
-      size: 12,
-      font
-    });
-    page.drawText('Pengalaman: Membangun aplikasi web dengan TypeScript dan React.', {
-      x: 50,
-      y: 755,
-      size: 11,
-      font
-    });
+    for (let i = 1; i <= 10; i++) {
+      const page = pdfDoc.addPage([595, 842]);
+      page.drawText(
+        i === 1
+          ? 'Budi Santoso - Frontend Developer Jakarta Selatan'
+          : `Halaman ${i}: Pengalaman proyek perangkat lunak dengan TypeScript.`,
+        { x: 50, y: 780, size: 12, font }
+      );
+    }
     const pdfBytes = new Uint8Array(await pdfDoc.save());
     const pdfFile = new File([pdfBytes], 'cv-budi.pdf', { type: 'application/pdf' });
     const pdfRes = await extractCvSourceText(pdfFile);
     expect(pdfRes.sourceType).toBe('pdf');
-    expect(pdfRes.pageCount).toBe(1);
+    expect(pdfRes.pageCount).toBe(10);
     expect(pdfRes.text).toContain('Budi Santoso');
-    expect(pdfRes.text).toContain('TypeScript');
+    expect(pdfRes.text).toContain('Halaman 10');
   });
 
   it('allows buildCvDocuments when existingCvText is provided even if form fields are blank', async () => {

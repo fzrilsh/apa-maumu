@@ -261,7 +261,7 @@ export function CvToolCard({
                   ]
                     .filter(Boolean)
                     .join(' | ')
-                : 'Mendukung PDF, Word (.docx), foto CV, atau file teks'}
+                : 'Mendukung PDF (maks 10 hal / 18.000 karakter), Word (.docx), foto CV, atau file teks'}
             </div>
           </div>
 

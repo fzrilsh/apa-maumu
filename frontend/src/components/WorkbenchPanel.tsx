@@ -251,10 +251,15 @@ export function WorkbenchPanel({
                 {structured?.fullName || cvInput.fullName.trim() || '[Nama Lengkap Kamu]'}
               </div>
               <div className="text-xs mt-0.5" style={{ color: '#57534A' }}>
-                {structured?.roleTitle || cvInput.roleTitle.trim() || '[Pekerjaan yang Dilamar]'}{' '}
-                | {structured?.email || cvInput.email || '[email@contoh.com]'}
-                {(structured?.phone || cvInput.phone) &&
-                  ` | ${structured?.phone || cvInput.phone}`}
+                {[
+                  structured?.roleTitle || cvInput.roleTitle.trim() || '[Pekerjaan yang Dilamar]',
+                  structured?.email || cvInput.email || '',
+                  structured?.phone || cvInput.phone || '',
+                  structured?.location || cvInput.location || '',
+                  structured?.linkedinOrPortfolio || ''
+                ]
+                  .filter(Boolean)
+                  .join(' | ')}
               </div>
             </div>
 
@@ -269,7 +274,7 @@ export function WorkbenchPanel({
 
             <div>
               <div className="text-xs font-bold uppercase tracking-wide mb-1">
-                Pengalaman &amp; Pendidikan
+                {structured ? 'Pengalaman Kerja' : 'Pengalaman & Pendidikan'}
               </div>
               {structured ? (
                 <div className="space-y-2.5">
@@ -277,21 +282,15 @@ export function WorkbenchPanel({
                     <div key={i} className="text-xs">
                       <div className="font-semibold">
                         {exp.role} - {exp.company}{' '}
-                        <span style={{ color: '#57534A' }}>({exp.period})</span>
+                        {exp.period && (
+                          <span style={{ color: '#57534A' }}>({exp.period})</span>
+                        )}
                       </div>
                       <ul className="list-disc pl-4 mt-1 space-y-0.5">
                         {exp.bullets.map((b, bi) => (
                           <li key={bi}>{b}</li>
                         ))}
                       </ul>
-                    </div>
-                  ))}
-                  {structured.education.map((edu, i) => (
-                    <div key={`edu-${i}`} className="text-xs">
-                      <div className="font-semibold">
-                        {edu.degree} - {edu.institution}{' '}
-                        <span style={{ color: '#57534A' }}>({edu.period})</span>
-                      </div>
                     </div>
                   ))}
                 </div>
@@ -305,16 +304,108 @@ export function WorkbenchPanel({
               )}
             </div>
 
+            {structured?.projects && structured.projects.length > 0 && (
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wide mb-1">
+                  Proyek Unggulan
+                </div>
+                <div className="space-y-2">
+                  {structured.projects.map((proj, i) => (
+                    <div key={i} className="text-xs">
+                      <div className="font-semibold">
+                        {proj.name}
+                        {proj.techOrRole ? ` (${proj.techOrRole})` : ''}
+                        {proj.period ? (
+                          <span style={{ color: '#57534A' }}> | {proj.period}</span>
+                        ) : null}
+                      </div>
+                      {proj.link && (
+                        <div className="text-[0.7rem]" style={{ color: '#57534A' }}>
+                          {proj.link}
+                        </div>
+                      )}
+                      {proj.bullets.length > 0 && (
+                        <ul className="list-disc pl-4 mt-1 space-y-0.5">
+                          {proj.bullets.map((b, bi) => (
+                            <li key={bi}>{b}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {structured?.education && structured.education.length > 0 && (
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wide mb-1">
+                  Pendidikan
+                </div>
+                <div className="space-y-1.5">
+                  {structured.education.map((edu, i) => (
+                    <div key={`edu-${i}`} className="text-xs">
+                      <div className="font-semibold">
+                        {edu.degree} - {edu.institution}{' '}
+                        {edu.period && (
+                          <span style={{ color: '#57534A' }}>({edu.period})</span>
+                        )}
+                      </div>
+                      {edu.details && (
+                        <div style={{ color: '#57534A' }}>{edu.details}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div>
               <div className="text-xs font-bold uppercase tracking-wide mb-1">
                 Keahlian
               </div>
-              <p className="text-xs leading-relaxed">
-                {structured
-                  ? structured.skills.join(', ')
-                  : cvInput.rawSkillsText.trim() || '[Keahlian utama kamu]'}
-              </p>
+              {structured?.skillGroups && structured.skillGroups.length > 0 ? (
+                <div className="space-y-1 text-xs leading-relaxed">
+                  {structured.skillGroups.map((grp, i) => (
+                    <div key={i}>
+                      <strong>{grp.category}:</strong> {grp.items.join(', ')}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs leading-relaxed">
+                  {structured
+                    ? structured.skills.join(', ')
+                    : cvInput.rawSkillsText.trim() || '[Keahlian utama kamu]'}
+                </p>
+              )}
             </div>
+
+            {structured?.certifications && structured.certifications.length > 0 && (
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wide mb-1">
+                  Sertifikasi
+                </div>
+                <ul className="list-disc pl-4 space-y-0.5 text-xs">
+                  {structured.certifications.map((cert, i) => (
+                    <li key={i}>{cert}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {structured?.achievements && structured.achievements.length > 0 && (
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wide mb-1">
+                  Prestasi &amp; Organisasi
+                </div>
+                <ul className="list-disc pl-4 space-y-0.5 text-xs">
+                  {structured.achievements.map((ach, i) => (
+                    <li key={i}>{ach}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         </div>
       );

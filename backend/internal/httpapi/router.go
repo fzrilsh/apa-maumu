@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	chatMaxBodyBytes = 24 << 10 // 24 KB strict request cap for /api/chat
+	chatMaxBodyBytes = 48 << 10 // 48 KB strict request cap for /api/chat (accommodates 24k-char /cv)
 	cspPolicy        = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' blob: data:; frame-src 'self' blob: https://challenges.cloudflare.com; connect-src 'self' blob: data: https://challenges.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://staticimgly.com https://tessdata.projectnaptha.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
 )
 
@@ -299,7 +299,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	var req gemini.ChatRequest
 	if err := decodeJSON(w, r, &req, chatMaxBodyBytes); err != nil {
 		if errors.Is(err, errBodyTooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Ukuran pesan terlalu besar (maksimal 24 KB).")
+			writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Ukuran pesan terlalu besar (maksimal 48 KB).")
 			return
 		}
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Format pesan tidak valid.")

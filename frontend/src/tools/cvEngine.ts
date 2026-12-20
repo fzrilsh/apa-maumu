@@ -14,8 +14,8 @@ import { requestCvPolish } from '../lib/api';
 import { extractTextFromFile } from './extractEngine';
 import type { CvBuildResult, CvInputPayload, CvStructuredData } from '../types/tools';
 
-const CV_SOURCE_MAX_CHARS = 8500;
-const CV_PDF_MAX_PAGES = 6;
+const CV_SOURCE_MAX_CHARS = 18000;
+const CV_PDF_MAX_PAGES = 10;
 let cvPdfWorkerReady = false;
 
 function ensureCvPdfWorker(): void {
@@ -208,6 +208,71 @@ async function renderAtsPdf(data: CvStructuredData): Promise<Blob> {
     });
   }
 
+  const drawLabelAndValue = (
+    label: string,
+    value: string,
+    fontSize = 10,
+    lineHeight = 14
+  ) => {
+    const cleanLabel = sanitizePdfText(`${label}: `);
+    const cleanValue = sanitizePdfText(value);
+    if (!cleanLabel || !cleanValue) return;
+
+    const labelWidth = bold.widthOfTextAtSize(cleanLabel, fontSize);
+    const firstLineMaxW = PDF_CONTENT_WIDTH - labelWidth;
+    if (firstLineMaxW < 80) {
+      drawWrapped(cleanLabel, { font: bold, size: fontSize, lineHeight });
+      drawWrapped(cleanValue, { font: regular, size: fontSize, lineHeight });
+      return;
+    }
+
+    // Split value words for first line vs continuation lines
+    const words = cleanValue.split(' ');
+    let firstLine = '';
+    let idx = 0;
+    while (idx < words.length) {
+      const candidate = firstLine ? `${firstLine} ${words[idx]}` : words[idx];
+      if (regular.widthOfTextAtSize(candidate, fontSize) <= firstLineMaxW) {
+        firstLine = candidate;
+        idx++;
+      } else {
+        break;
+      }
+    }
+
+    if (!firstLine) {
+      drawWrapped(cleanLabel, { font: bold, size: fontSize, lineHeight });
+      drawWrapped(cleanValue, { font: regular, size: fontSize, lineHeight });
+      return;
+    }
+
+    ensureSpace(lineHeight);
+    page.drawText(cleanLabel, {
+      x: PDF_MARGIN,
+      y: y - fontSize,
+      size: fontSize,
+      font: bold,
+      color: inkDark
+    });
+    page.drawText(firstLine, {
+      x: PDF_MARGIN + labelWidth,
+      y: y - fontSize,
+      size: fontSize,
+      font: regular,
+      color: inkDark
+    });
+    y -= lineHeight;
+
+    if (idx < words.length) {
+      const remainder = words.slice(idx).join(' ');
+      drawWrapped(remainder, {
+        font: regular,
+        size: fontSize,
+        lineHeight
+      });
+    }
+  };
+
   // Pengalaman Kerja
   if (data.experiences && data.experiences.length > 0) {
     drawSectionHeader('PENGALAMAN KERJA');
@@ -217,13 +282,13 @@ async function renderAtsPdf(data: CvStructuredData): Promise<Blob> {
       drawWrapped(titleLine, {
         font: bold,
         size: 10.5,
-        lineHeight: 14.5
+        lineHeight: 14
       });
       if (exp.period?.trim()) {
         drawWrapped(exp.period, {
           font: regular,
           size: 9.5,
-          lineHeight: 13,
+          lineHeight: 12.5,
           color: inkMuted
         });
       }
@@ -232,12 +297,46 @@ async function renderAtsPdf(data: CvStructuredData): Promise<Blob> {
         drawWrapped(`- ${bullet.trim()}`, {
           font: regular,
           size: 10,
-          lineHeight: 14,
+          lineHeight: 13.5,
           x: PDF_MARGIN + 10,
           maxWidth: PDF_CONTENT_WIDTH - 10
         });
       }
-      y -= 5;
+      y -= 4;
+    }
+  }
+
+  // Proyek Unggulan
+  if (data.projects && data.projects.length > 0) {
+    drawSectionHeader('PROYEK UNGGULAN');
+    for (const proj of data.projects) {
+      ensureSpace(30);
+      const heading = [proj.name, proj.techOrRole].filter(Boolean).join(' - ');
+      drawWrapped(heading, {
+        font: bold,
+        size: 10.5,
+        lineHeight: 14
+      });
+      const meta = [proj.period?.trim(), proj.link?.trim()].filter(Boolean).join(' | ');
+      if (meta) {
+        drawWrapped(meta, {
+          font: regular,
+          size: 9.5,
+          lineHeight: 12.5,
+          color: inkMuted
+        });
+      }
+      for (const bullet of proj.bullets || []) {
+        if (!bullet.trim()) continue;
+        drawWrapped(`- ${bullet.trim()}`, {
+          font: regular,
+          size: 10,
+          lineHeight: 13.5,
+          x: PDF_MARGIN + 10,
+          maxWidth: PDF_CONTENT_WIDTH - 10
+        });
+      }
+      y -= 4;
     }
   }
 
@@ -250,13 +349,13 @@ async function renderAtsPdf(data: CvStructuredData): Promise<Blob> {
       drawWrapped(eduTitle, {
         font: bold,
         size: 10.5,
-        lineHeight: 14.5
+        lineHeight: 14
       });
       if (edu.period?.trim()) {
         drawWrapped(edu.period, {
           font: regular,
           size: 9.5,
-          lineHeight: 13,
+          lineHeight: 12.5,
           color: inkMuted
         });
       }
@@ -264,20 +363,29 @@ async function renderAtsPdf(data: CvStructuredData): Promise<Blob> {
         drawWrapped(edu.details, {
           font: regular,
           size: 10,
-          lineHeight: 14
+          lineHeight: 13.5
         });
       }
       y -= 4;
     }
   }
 
-  // Keahlian
-  if (data.skills && data.skills.length > 0) {
+  // Keahlian (prioritaskan skillGroups yang terklasifikasi, fallback ke skills)
+  const validGroups = (data.skillGroups || []).filter(
+    (g) => g.category?.trim() && Array.isArray(g.items) && g.items.some((i) => i.trim())
+  );
+  if (validGroups.length > 0) {
+    drawSectionHeader('KEAHLIAN');
+    for (const group of validGroups) {
+      const itemsLine = group.items.map((i) => i.trim()).filter(Boolean).join(', ');
+      drawLabelAndValue(group.category.trim(), itemsLine, 10, 14);
+    }
+  } else if (data.skills && data.skills.length > 0) {
     drawSectionHeader('KEAHLIAN');
     drawWrapped(data.skills.filter(Boolean).join(', '), {
       font: regular,
       size: 10,
-      lineHeight: 14.5
+      lineHeight: 14
     });
   }
 
@@ -289,7 +397,22 @@ async function renderAtsPdf(data: CvStructuredData): Promise<Blob> {
       drawWrapped(`- ${cert.trim()}`, {
         font: regular,
         size: 10,
-        lineHeight: 14,
+        lineHeight: 13.5,
+        x: PDF_MARGIN + 10,
+        maxWidth: PDF_CONTENT_WIDTH - 10
+      });
+    }
+  }
+
+  // Prestasi & Organisasi
+  if (data.achievements && data.achievements.length > 0) {
+    drawSectionHeader('PRESTASI & ORGANISASI');
+    for (const ach of data.achievements) {
+      if (!ach.trim()) continue;
+      drawWrapped(`- ${ach.trim()}`, {
+        font: regular,
+        size: 10,
+        lineHeight: 13.5,
         x: PDF_MARGIN + 10,
         maxWidth: PDF_CONTENT_WIDTH - 10
       });
@@ -421,7 +544,7 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
               text: titleLine,
               bold: true,
               font: 'Calibri',
-              size: 22,
+              size: 21,
               color: '1C1C1C'
             })
           ]
@@ -430,7 +553,7 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
       if (exp.period?.trim()) {
         children.push(
           new Paragraph({
-            spacing: { after: 40 },
+            spacing: { after: 30 },
             children: [
               new TextRun({
                 text: exp.period.trim(),
@@ -447,12 +570,66 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
         children.push(
           new Paragraph({
             bullet: { level: 0 },
-            spacing: { after: 40, line: 264 },
+            spacing: { after: 35, line: 260 },
             children: [
               new TextRun({
                 text: bullet.trim(),
                 font: 'Calibri',
-                size: 21,
+                size: 20,
+                color: '1C1C1C'
+              })
+            ]
+          })
+        );
+      }
+    }
+  }
+
+  if (data.projects && data.projects.length > 0) {
+    children.push(makeDocxSectionHeading('PROYEK UNGGULAN'));
+    for (const proj of data.projects) {
+      const heading = [proj.name, proj.techOrRole].filter(Boolean).join(' - ');
+      children.push(
+        new Paragraph({
+          spacing: { before: 80, after: 20 },
+          children: [
+            new TextRun({
+              text: heading,
+              bold: true,
+              font: 'Calibri',
+              size: 21,
+              color: '1C1C1C'
+            })
+          ]
+        })
+      );
+      const meta = [proj.period?.trim(), proj.link?.trim()].filter(Boolean).join(' | ');
+      if (meta) {
+        children.push(
+          new Paragraph({
+            spacing: { after: 30 },
+            children: [
+              new TextRun({
+                text: meta,
+                font: 'Calibri',
+                size: 19,
+                color: '4B5563'
+              })
+            ]
+          })
+        );
+      }
+      for (const bullet of proj.bullets || []) {
+        if (!bullet.trim()) continue;
+        children.push(
+          new Paragraph({
+            bullet: { level: 0 },
+            spacing: { after: 35, line: 260 },
+            children: [
+              new TextRun({
+                text: bullet.trim(),
+                font: 'Calibri',
+                size: 20,
                 color: '1C1C1C'
               })
             ]
@@ -474,7 +651,7 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
               text: eduTitle,
               bold: true,
               font: 'Calibri',
-              size: 22,
+              size: 21,
               color: '1C1C1C'
             })
           ]
@@ -498,12 +675,12 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
       if (edu.details?.trim()) {
         children.push(
           new Paragraph({
-            spacing: { after: 60 },
+            spacing: { after: 50 },
             children: [
               new TextRun({
                 text: edu.details.trim(),
                 font: 'Calibri',
-                size: 21,
+                size: 20,
                 color: '1C1C1C'
               })
             ]
@@ -513,16 +690,44 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
     }
   }
 
-  if (data.skills && data.skills.length > 0) {
+  const validDocxGroups = (data.skillGroups || []).filter(
+    (g) => g.category?.trim() && Array.isArray(g.items) && g.items.some((i) => i.trim())
+  );
+  if (validDocxGroups.length > 0) {
+    children.push(makeDocxSectionHeading('KEAHLIAN'));
+    for (const group of validDocxGroups) {
+      const itemsLine = group.items.map((i) => i.trim()).filter(Boolean).join(', ');
+      children.push(
+        new Paragraph({
+          spacing: { after: 50, line: 260 },
+          children: [
+            new TextRun({
+              text: `${group.category.trim()}: `,
+              bold: true,
+              font: 'Calibri',
+              size: 20,
+              color: '1C1C1C'
+            }),
+            new TextRun({
+              text: itemsLine,
+              font: 'Calibri',
+              size: 20,
+              color: '1C1C1C'
+            })
+          ]
+        })
+      );
+    }
+  } else if (data.skills && data.skills.length > 0) {
     children.push(makeDocxSectionHeading('KEAHLIAN'));
     children.push(
       new Paragraph({
-        spacing: { after: 100, line: 276 },
+        spacing: { after: 90, line: 264 },
         children: [
           new TextRun({
             text: data.skills.filter(Boolean).join(', '),
             font: 'Calibri',
-            size: 21,
+            size: 20,
             color: '1C1C1C'
           })
         ]
@@ -537,12 +742,33 @@ async function renderAtsDocx(data: CvStructuredData): Promise<Blob> {
       children.push(
         new Paragraph({
           bullet: { level: 0 },
-          spacing: { after: 40 },
+          spacing: { after: 35 },
           children: [
             new TextRun({
               text: cert.trim(),
               font: 'Calibri',
-              size: 21,
+              size: 20,
+              color: '1C1C1C'
+            })
+          ]
+        })
+      );
+    }
+  }
+
+  if (data.achievements && data.achievements.length > 0) {
+    children.push(makeDocxSectionHeading('PRESTASI & ORGANISASI'));
+    for (const ach of data.achievements) {
+      if (!ach.trim()) continue;
+      children.push(
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 35 },
+          children: [
+            new TextRun({
+              text: ach.trim(),
+              font: 'Calibri',
+              size: 20,
               color: '1C1C1C'
             })
           ]

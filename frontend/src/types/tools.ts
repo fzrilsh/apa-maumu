@@ -227,6 +227,19 @@ export interface CvEducationItem {
   details?: string;
 }
 
+export interface CvProjectItem {
+  name: string;
+  techOrRole?: string;
+  period?: string;
+  link?: string;
+  bullets: string[];
+}
+
+export interface CvSkillGroup {
+  category: string;
+  items: string[];
+}
+
 export interface CvStructuredData {
   fullName: string;
   roleTitle: string;
@@ -236,9 +249,12 @@ export interface CvStructuredData {
   linkedinOrPortfolio?: string;
   summary: string;
   experiences: CvExperienceItem[];
+  projects?: CvProjectItem[];
   education: CvEducationItem[];
   skills: string[];
+  skillGroups?: CvSkillGroup[];
   certifications?: string[];
+  achievements?: string[];
 }
 
 export interface CvInputPayload {

@@ -343,13 +343,13 @@ func TestHardenedSecurityHeadersCSRFBodyLimitRateLimitAndOutOfScopeCV(t *testing
 		t.Fatalf("expected 403 on Sec-Fetch-Site: cross-site, got %d", recFetch.Code)
 	}
 
-	// 3) Oversized /api/chat payload (>24KB) -> 413 PAYLOAD_TOO_LARGE
-	hugeBody := fmt.Sprintf(`{"mode":"route","message":%q}`, strings.Repeat("x", 26*1024))
+	// 3) Oversized /api/chat payload (>48KB) -> 413 PAYLOAD_TOO_LARGE
+	hugeBody := fmt.Sprintf(`{"mode":"cv","message":%q}`, strings.Repeat("x", 50*1024))
 	reqHuge := httptest.NewRequest(http.MethodPost, "/api/chat", bytes.NewBufferString(hugeBody))
 	recHuge := httptest.NewRecorder()
 	router.ServeHTTP(recHuge, reqHuge)
 	if recHuge.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("expected 413 on >24KB /api/chat payload, got %d", recHuge.Code)
+		t.Fatalf("expected 413 on >48KB /api/chat payload, got %d", recHuge.Code)
 	}
 
 	// 4) Out-of-scope /cv returns 400 OUT_OF_SCOPE and does NOT burn 1x/day /cv quota

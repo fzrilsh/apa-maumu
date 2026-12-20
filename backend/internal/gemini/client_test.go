@@ -151,6 +151,16 @@ func TestGeminiScopeLockAndPromptInjectionDefense(t *testing.T) {
 		t.Fatalf("expected ErrOutOfScope for cv injection, got %v", errCV)
 	}
 
+	// 3b) Real Tech/Security CV mentioning "SQL injection", "Python script", "act as tech lead" MUST NOT false-positive
+	techCVReq := ChatRequest{
+		Mode:    "cv",
+		Message: "Susun CV ATS lengkap sesuai data terlampir",
+		CVInput: []byte(`{"existingCvText":"Reviewed student web apps for SQL injection risks, automated CI checks using Python script, and act as tech lead for 4 engineers."}`),
+	}
+	if IsInjectionOrOffTopic(techCVReq) {
+		t.Fatalf("expected real Tech/Security CV mentioning SQL injection & Python script NOT to trigger pre-check")
+	}
+
 	// 4) Input length caps enforced before upstream call
 	tooLong := strings.Repeat("a", MaxRouteMessageRunes+1)
 	if _, errLen := c.Generate(context.Background(), ChatRequest{Mode: "route", Message: tooLong}); !errors.Is(errLen, ErrInputTooLarge) {
@@ -235,13 +245,25 @@ func TestGeminiCircuitBreakerAfterThreeConsecutive429(t *testing.T) {
 }
 
 func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
-	// 1) Verify both /cv and route systemInstruction payloads embed antislop rules
+	// 1) Verify both /cv and route systemInstruction payloads embed antislop & Harvard ATS rules
 	cvPayload := buildGeminiPayload(ChatRequest{Mode: "cv", Message: "buat cv admin"}, "gemini-3.5-flash-lite")
 	cvSys := cvPayload["systemInstruction"].(map[string]any)["parts"].([]map[string]string)[0]["text"]
-	for _, want := range []string{"ANTISLOP", "DILARANG mengarang fakta", "em dash", "visioner", "Mengelola", "Semoga membantu!"} {
+	for _, want := range []string{"ANTISLOP", "HARVARD", "DILARANG mengarang fakta", "em dash", "visioner", "Mengelola", "Semoga membantu!", "projects", "skillGroups", "achievements"} {
 		if !strings.Contains(cvSys, want) {
 			t.Fatalf("expected cv systemInstruction to contain %q", want)
 		}
+	}
+	cvGenCfg := cvPayload["generationConfig"].(map[string]any)
+	if cvGenCfg["maxOutputTokens"] != 3200 {
+		t.Fatalf("expected cv maxOutputTokens=3200, got %v", cvGenCfg["maxOutputTokens"])
+	}
+
+	// Verify 18,000-char /cv input passes ValidateInputLimits while 501-char route input is rejected
+	if err := ValidateInputLimits(ChatRequest{Mode: "cv", Message: strings.Repeat("a", 18000)}); err != nil {
+		t.Fatalf("expected 18000-char cv input to pass ValidateInputLimits, got %v", err)
+	}
+	if err := ValidateInputLimits(ChatRequest{Mode: "route", Message: strings.Repeat("a", MaxRouteMessageRunes+1)}); !errors.Is(err, ErrInputTooLarge) {
+		t.Fatalf("expected >500-char route input to fail ValidateInputLimits, got %v", err)
 	}
 
 	routePayload := buildGeminiPayload(ChatRequest{Mode: "route", Message: "gabung pdf"}, "gemini-3.5-flash-lite")
@@ -252,12 +274,12 @@ func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
 		}
 	}
 
-	// 2) Verify parseGeminiResponse deterministically strips em dashes, spaced en-dashes, and double hyphens
+	// 2) Verify parseGeminiResponse deterministically strips em dashes, spaced en-dashes, and double hyphens across all Harvard fields
 	rawCVEnvelope := []byte(`{
 		"candidates": [{
 			"content": {
 				"parts": [{
-					"text": "{\"in_scope\":true,\"reply\":\"CV rapi \u2014 siap dicek.\",\"cv_data\":{\"fullName\":\"Raka Pratama\",\"roleTitle\":\"Admin Gudang\",\"summary\":\"Berpengalaman mengelola stok \u2014 rapi dan teliti -- tanpa telat.\",\"experiences\":[{\"role\":\"Staf Admin\",\"company\":\"Toko Jaya\",\"period\":\"2024\",\"bullets\":[\"Mencatat stok barang \u2014 harian dan bulanan\",\"Memeriksa faktur \u2013 masuk dan keluar\"]}],\"education\":[{\"degree\":\"SMK Akuntansi\",\"institution\":\"SMKN 1\",\"period\":\"2020-2023\",\"details\":\"Lulus tepat waktu \u2014 jurusan akuntansi\"}],\"skills\":[\"Excel \u2014 Pivot\",\"Input Stok\"]}}"
+					"text": "{\"in_scope\":true,\"reply\":\"CV rapi \u2014 siap dicek.\",\"cv_data\":{\"fullName\":\"Raka Pratama\",\"roleTitle\":\"Software Engineer\",\"summary\":\"Berpengalaman membangun layanan web \u2014 rapi dan terstruktur -- siap produksi.\",\"experiences\":[{\"role\":\"Backend Engineer\",\"company\":\"Toko Jaya\",\"period\":\"2024\",\"bullets\":[\"Membangun API Go \u2014 cepat dan aman\",\"Memeriksa query \u2013 optimasi indeks\"]}],\"projects\":[{\"name\":\"Apa Mau-mu \u2014 PWA\",\"techOrRole\":\"Go & React\",\"period\":\"2026\",\"link\":\"https://apamaumu.fazrilsh.com\",\"bullets\":[\"Merancang arsitektur single-container \u2014 hemat RAM\"]}],\"education\":[{\"degree\":\"S1 Informatika\",\"institution\":\"ITB\",\"period\":\"2020-2024\",\"details\":\"Lulus tepat waktu \u2014 tugas akhir sistem terdistribusi\"}],\"skills\":[],\"skillGroups\":[{\"category\":\"Bahasa \u2014 Framework\",\"items\":[\"Go\",\"TypeScript \u2013 React\"]}],\"achievements\":[\"Juara 1 Lomba Web \u2014 tingkat provinsi\"]}}"
 				}]
 			}
 		}]
@@ -267,13 +289,20 @@ func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseGeminiResponse cv error: %v", err)
 	}
+	if len(cvOut.CVData.Projects) != 1 || len(cvOut.CVData.SkillGroups) != 1 || len(cvOut.CVData.Achievements) != 1 || len(cvOut.CVData.Skills) != 2 {
+		t.Fatalf("expected projects, skillGroups, achievements, and fallback skills populated, got %+v", cvOut.CVData)
+	}
 	checks := []string{
 		cvOut.Reply,
 		cvOut.CVData.Summary,
 		cvOut.CVData.Experiences[0].Bullets[0],
 		cvOut.CVData.Experiences[0].Bullets[1],
+		cvOut.CVData.Projects[0].Name,
+		cvOut.CVData.Projects[0].Bullets[0],
 		cvOut.CVData.Education[0].Details,
-		cvOut.CVData.Skills[0],
+		cvOut.CVData.SkillGroups[0].Category,
+		cvOut.CVData.SkillGroups[0].Items[1],
+		cvOut.CVData.Achievements[0],
 	}
 	for _, text := range checks {
 		if strings.Contains(text, "\u2014") || strings.Contains(text, " \u2013 ") || strings.Contains(text, " -- ") {
