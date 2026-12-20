@@ -58,6 +58,7 @@ export function PdfEditorModal({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const sigUploadInputRef = useRef<HTMLInputElement | null>(null);
   const sigCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const textInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [pageDims, setPageDims] = useState<{ width: number; height: number }>({
@@ -102,6 +103,16 @@ export function PdfEditorModal({
       dialog.close();
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!editingTextId) return;
+    requestAnimationFrame(() => {
+      const el = textInputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(0, el.value.length);
+    });
+  }, [editingTextId]);
 
   // Track rendered stage width via ResizeObserver for proportional text rendering
   useEffect(() => {
@@ -1255,10 +1266,17 @@ export function PdfEditorModal({
                     editingTextId === selectedAnn.id && (
                       <div className="flex items-start gap-2 w-full mb-1">
                         <textarea
+                          ref={textInputRef}
                           id="pdf-editor-text-input"
                           rows={2}
                           autoFocus
                           value={selectedAnn.text || ''}
+                          onFocus={(e) => {
+                            const el = e.currentTarget;
+                            requestAnimationFrame(() =>
+                              el.setSelectionRange(0, el.value.length)
+                            );
+                          }}
                           onChange={(e) => {
                             const val = e.target.value;
                             setAnnotations((prev) =>

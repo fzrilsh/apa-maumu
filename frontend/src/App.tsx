@@ -206,7 +206,7 @@ export function App() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Scroll to top on empty home, bottom when messages arrive
+  // Scroll to top on empty home, align newly opened tool cards to top, scroll to bottom for chat
   useEffect(() => {
     if (!chatScrollRef.current) return;
     if (messages.length === 0) {
@@ -214,8 +214,27 @@ export function App() {
       return;
     }
     requestAnimationFrame(() => {
-      if (chatScrollRef.current) {
-        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      const container = chatScrollRef.current;
+      if (!container) return;
+      const lastMsg = messages[messages.length - 1];
+      if (!isSendingChat && lastMsg?.role === 'tool') {
+        if (messages.length <= 2) {
+          container.scrollTop = 0;
+        } else {
+          const cardEl = container.querySelector<HTMLElement>(
+            `[data-msg-card="${lastMsg.id}"]`
+          );
+          if (cardEl) {
+            const offsetTop =
+              cardEl.getBoundingClientRect().top -
+              container.getBoundingClientRect().top +
+              container.scrollTop -
+              16;
+            container.scrollTop = Math.max(0, offsetTop);
+          }
+        }
+      } else {
+        container.scrollTop = container.scrollHeight;
       }
     });
   }, [messages.length, isSendingChat]);
