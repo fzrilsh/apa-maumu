@@ -1,0 +1,1204 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
+import type {
+  AppStatusResponse,
+  CvInputPayload,
+  PdfPageItem,
+  QuotaSnapshot,
+  ToolId
+} from './types/tools';
+import type {
+  AttachedFileItem,
+  ChatMessage,
+  ToolCardMessage,
+  WorkbenchPayload
+} from './types/app';
+import {
+  ApiError,
+  deleteRemoteFile,
+  fetchStatus,
+  sendChat
+} from './lib/api';
+import {
+  TOOLS,
+  getToolBlockReason,
+  getToolById
+} from './lib/toolRegistry';
+import {
+  createTrackedObjectUrl,
+  revokeAllTrackedObjectUrls,
+  revokeTrackedObjectUrl
+} from './lib/objectUrls';
+import { consumeSharedTargetPayload } from './lib/shareTarget';
+import { importPdfPages } from './tools';
+import { Header } from './components/Header';
+import { GlobalGuardBanner } from './components/GlobalGuardBanner';
+import { EmptyState, type MumuReactionOverride } from './components/EmptyState';
+import { Composer } from './components/Composer';
+import { MumuMascot } from './components/MumuMascot';
+import { QuotaDialog } from './components/QuotaDialog';
+import { TurnstileDialog } from './components/TurnstileDialog';
+import { WorkbenchPanel } from './components/WorkbenchPanel';
+import { PdfToolCard } from './components/tools/PdfToolCard';
+import { WordToolCard } from './components/tools/WordToolCard';
+import { CvToolCard } from './components/tools/CvToolCard';
+import {
+  PasPhotoToolCard,
+  type PasPhotoState
+} from './components/tools/PasPhotoToolCard';
+import {
+  CompressToolCard,
+  type CompressState
+} from './components/tools/CompressToolCard';
+import {
+  ExtractToolCard,
+  type ExtractState
+} from './components/tools/ExtractToolCard';
+import { QrToolCard } from './components/tools/QrToolCard';
+
+const DEFAULT_STATUS: AppStatusResponse = {
+  quota: {
+    file_bytes_used: 0,
+    file_bytes_max: 15 * 1024 * 1024,
+    cv_used: 0,
+    cv_max: 1,
+    qr_used: 0,
+    qr_max: 10,
+    ai_used: 0,
+    ai_max: 20,
+    reset_at_wib: '00:00 WIB'
+  },
+  vpn_blocked: false,
+  ai_global_exhausted: false,
+  turnstile_required: false,
+  github_repo_url: 'https://github.com'
+};
+
+let seqCounter = 1;
+function nextId(prefix: string): string {
+  seqCounter += 1;
+  return `${prefix}-${Date.now()}-${seqCounter}`;
+}
+
+export function App() {
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('am_theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+  const [status, setStatus] = useState<AppStatusResponse>(DEFAULT_STATUS);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [lockedToolId, setLockedToolId] = useState<ToolId | null>(null);
+  const [attachedFiles, setAttachedFiles] = useState<AttachedFileItem[]>([]);
+  const [workbench, setWorkbench] = useState<WorkbenchPayload | null>(null);
+  const [quotaDialogOpen, setQuotaDialogOpen] = useState(false);
+
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : false
+  );
+
+  // Tool states
+  const [pdfPages, setPdfPages] = useState<PdfPageItem[]>([]);
+  const [wordInitialFile, setWordInitialFile] = useState<File | undefined>(
+    undefined
+  );
+  const [cvInput, setCvInput] = useState<CvInputPayload>({
+    fullName: '',
+    roleTitle: '',
+    email: '',
+    phone: '',
+    location: '',
+    rawExperienceText: '',
+    rawSkillsText: '',
+    targetJobDesc: ''
+  });
+  const [photoState, setPhotoState] = useState<PasPhotoState>({
+    ratio: '3x4',
+    bgColor: '#DB1514'
+  });
+  const [compressState, setCompressState] = useState<CompressState>({
+    level: 'seimbang'
+  });
+  const [extractState, setExtractState] = useState<ExtractState>({});
+  const [qrInitialText, setQrInitialText] = useState<string | undefined>(
+    undefined
+  );
+
+  // Live announcements, drag overlay, Mumu reactions, Turnstile modal
+  const [politeLive, setPoliteLive] = useState('');
+  const [assertiveLive, setAssertiveLive] = useState('');
+  const [isDraggingGlobal, setIsDraggingGlobal] = useState(false);
+  const [composerReaction, setComposerReaction] =
+    useState<MumuReactionOverride | null>(null);
+  const [turnstileOpen, setTurnstileOpen] = useState(false);
+
+  const turnstileResolverRef = useRef<((token?: string) => void) | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  messagesRef.current = messages;
+
+  const announce = useCallback((text: string, assertive = false) => {
+    if (assertive) {
+      setAssertiveLive('');
+      setTimeout(() => setAssertiveLive(text), 40);
+    } else {
+      setPoliteLive('');
+      setTimeout(() => setPoliteLive(text), 40);
+    }
+  }, []);
+
+  const syncStatus = useCallback(async () => {
+    try {
+      const fresh = await fetchStatus();
+      setStatus(fresh);
+    } catch {
+      // Keep current status if offline or backend not running yet
+    }
+  }, []);
+
+  useEffect(() => {
+    void syncStatus();
+  }, [syncStatus]);
+
+  // Theme sync
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('am_theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#181715' : '#F6F4EE');
+    }
+  }, [theme]);
+
+  // Breakpoint listener
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Scroll to top on empty home, bottom when messages arrive
+  useEffect(() => {
+    if (!chatScrollRef.current) return;
+    if (messages.length === 0) {
+      chatScrollRef.current.scrollTop = 0;
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (chatScrollRef.current) {
+        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      }
+    });
+  }, [messages.length]);
+
+  // Cleanup all tracked ObjectURLs and remote files on unload
+  useEffect(() => {
+    const onBeforeUnload = () => {
+      revokeAllTrackedObjectUrls();
+      messagesRef.current.forEach((m) => {
+        if (m.role === 'tool' && m.result?.remoteJob) {
+          void fetch(m.result.remoteJob.deleteUrl, {
+            method: 'DELETE',
+            keepalive: true,
+            credentials: 'include'
+          }).catch(() => {});
+        }
+      });
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+
+  // 1-minute TTL countdown ticker
+  useEffect(() => {
+    const hasActiveResults = messages.some(
+      (m) => m.role === 'tool' && m.status === 'done' && m.result
+    );
+    if (!hasActiveResults) return;
+
+    const timer = window.setInterval(() => {
+      const expiredJobs: string[] = [];
+      let anyExpired = false;
+
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.role !== 'tool' || m.status !== 'done' || !m.result) return m;
+          const nextTtl = m.result.ttlSeconds - 1;
+          if (nextTtl <= 0) {
+            anyExpired = true;
+            if (m.result.previewImageUrl) {
+              revokeTrackedObjectUrl(m.result.previewImageUrl);
+            }
+            if (m.result.remoteJob) {
+              expiredJobs.push(m.result.remoteJob.deleteUrl);
+            }
+            return {
+              ...m,
+              status: 'expired',
+              result: null
+            };
+          }
+          return {
+            ...m,
+            result: {
+              ...m.result,
+              ttlSeconds: nextTtl
+            }
+          };
+        })
+      );
+
+      if (expiredJobs.length > 0) {
+        expiredJobs.forEach((url) => {
+          void deleteRemoteFile(url).catch(() => {});
+        });
+      }
+      if (anyExpired) {
+        announce('File otomatis terhapus setelah 1 menit.', true);
+      }
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [messages, announce]);
+
+  const updateQuota = useCallback((quota: QuotaSnapshot) => {
+    setStatus((prev) => ({ ...prev, quota }));
+  }, []);
+
+  const markAiExhausted = useCallback((message: string, retryAfter?: string) => {
+    setStatus((prev) => ({
+      ...prev,
+      ai_global_exhausted: true,
+      ai_message: message,
+      ai_retry_after: retryAfter || prev.ai_retry_after
+    }));
+  }, []);
+
+  const markVpnBlocked = useCallback((reason?: string) => {
+    setStatus((prev) => ({
+      ...prev,
+      vpn_blocked: true,
+      vpn_reason: reason
+    }));
+  }, []);
+
+  const requestTurnstileToken = useCallback((): Promise<string | undefined> => {
+    if (!status.turnstile_site_key) {
+      return Promise.resolve(undefined);
+    }
+    setTurnstileOpen(true);
+    return new Promise((resolve) => {
+      turnstileResolverRef.current = resolve;
+    });
+  }, [status.turnstile_site_key]);
+
+  const updateToolMessage = useCallback(
+    (msgId: string, updater: (prev: ToolCardMessage) => ToolCardMessage) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msgId && m.role === 'tool' ? updater(m) : m))
+      );
+    },
+    []
+  );
+
+  const handleDeleteResult = useCallback(
+    (msgId: string) => {
+      const target = messagesRef.current.find(
+        (m): m is ToolCardMessage => m.id === msgId && m.role === 'tool'
+      );
+      if (target?.result?.previewImageUrl) {
+        revokeTrackedObjectUrl(target.result.previewImageUrl);
+      }
+      if (target?.result?.remoteJob) {
+        void deleteRemoteFile(target.result.remoteJob.deleteUrl).catch(() => {});
+      }
+      updateToolMessage(msgId, (prev) => ({
+        ...prev,
+        status: 'expired',
+        result: null
+      }));
+      announce('File sementara sudah dihapus.');
+    },
+    [updateToolMessage, announce]
+  );
+
+  const appendUserMessage = useCallback(
+    (text: string, files: AttachedFileItem[] = []) => {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: nextId('user'),
+          role: 'user',
+          text,
+          files: files.map((f) => ({
+            name: f.name,
+            mimeType: f.mimeType,
+            previewUrl: f.previewUrl
+          }))
+        }
+      ]);
+    },
+    []
+  );
+
+  const appendNotice = useCallback(
+    (text: string, tone: 'info' | 'warn' | 'danger' = 'info') => {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: nextId('notice'),
+          role: 'notice',
+          text,
+          tone
+        }
+      ]);
+    },
+    []
+  );
+
+  const spawnToolCard = useCallback(
+    (toolId: ToolId) => {
+      const id = nextId('tool');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id,
+          role: 'tool',
+          toolId,
+          status: 'ready',
+          loadingLabel: '',
+          result: null
+        }
+      ]);
+      const def = getToolById(toolId);
+      announce(`Alat ${def.name} siap dipakai.`);
+    },
+    [announce]
+  );
+
+  const lockAndOpenTool = useCallback(
+    (toolId: ToolId, spawnUserLine = true) => {
+      const tool = getToolById(toolId);
+      const reason = getToolBlockReason(tool, status);
+      if (reason) {
+        if (tool.requiresAI && status.ai_global_exhausted) {
+          appendNotice(
+            status.ai_message ||
+              `Kuota pemakaian global sudah habis, kembali lagi ${status.ai_retry_after || 'nanti'}. Alat lain seperti Ubah ke PDF, Rapikan Word, atau Pas Foto tetap siap dipakai.`,
+            'warn'
+          );
+        } else {
+          appendNotice(
+            `Alat ${tool.name} belum bisa dipakai sekarang (${reason}).`,
+            'danger'
+          );
+        }
+        return;
+      }
+
+      setLockedToolId(tool.id);
+      if (spawnUserLine) {
+        appendUserMessage(`${tool.cmd} ${tool.name}`);
+      }
+      spawnToolCard(tool.id);
+    },
+    [status, appendNotice, appendUserMessage, spawnToolCard]
+  );
+
+  const handlePickPhotoFile = useCallback(
+    (file: File) => {
+      if (photoState.previewUrl) revokeTrackedObjectUrl(photoState.previewUrl);
+      const url = createTrackedObjectUrl(file);
+      setPhotoState((prev) => ({ ...prev, file, previewUrl: url }));
+    },
+    [photoState.previewUrl]
+  );
+
+  const handlePickCompressFile = useCallback(
+    (file: File) => {
+      if (compressState.previewUrl) {
+        revokeTrackedObjectUrl(compressState.previewUrl);
+      }
+      const url =
+        file.type.startsWith('image/') || file.type === 'application/pdf'
+          ? createTrackedObjectUrl(file)
+          : undefined;
+      setCompressState((prev) => ({ ...prev, file, previewUrl: url }));
+    },
+    [compressState.previewUrl]
+  );
+
+  const handlePickExtractFile = useCallback(
+    (file: File) => {
+      if (extractState.previewUrl) {
+        revokeTrackedObjectUrl(extractState.previewUrl);
+      }
+      const url =
+        file.type.startsWith('image/') || file.type === 'application/pdf'
+          ? createTrackedObjectUrl(file)
+          : undefined;
+      setExtractState({ file, previewUrl: url });
+    },
+    [extractState.previewUrl]
+  );
+
+  const ingestFiles = useCallback(
+    async (files: File[], explicitTarget?: ToolId | 'chat') => {
+      if (files.length === 0) return;
+      const target = explicitTarget || lockedToolId || 'chat';
+
+      if (target === 'pdf') {
+        try {
+          const imported = await importPdfPages(files);
+          setPdfPages((prev) => [...prev, ...imported]);
+          if (imported.some((p) => p.sourceKind === 'office')) {
+            void syncStatus();
+          }
+          announce(`${imported.length} halaman ditambahkan ke Ubah ke PDF.`);
+        } catch (err) {
+          appendNotice(
+            err instanceof Error ? err.message : 'Gagal membaca file ke PDF.',
+            'danger'
+          );
+        }
+        return;
+      }
+
+      if (target === 'word') {
+        const docxFile = files.find((f) =>
+          f.name.toLowerCase().endsWith('.docx')
+        );
+        if (docxFile) {
+          setWordInitialFile(docxFile);
+          announce(`File ${docxFile.name} siap dirapikan.`);
+        }
+        return;
+      }
+
+      if (target === 'pas-photo') {
+        const img = files.find((f) => f.type.startsWith('image/'));
+        if (img) handlePickPhotoFile(img);
+        return;
+      }
+
+      if (target === 'compress') {
+        handlePickCompressFile(files[0]);
+        return;
+      }
+
+      if (target === 'extract') {
+        handlePickExtractFile(files[0]);
+        return;
+      }
+
+      // Chat / empty home screen drop: if dropped on empty home screen, immediately open /pdf for images/PDF/Office, or /word for single .docx
+      if (messagesRef.current.length === 0) {
+        const first = files[0];
+        if (files.length === 1 && first.name.toLowerCase().endsWith('.docx')) {
+          setWordInitialFile(first);
+          lockAndOpenTool('word', true);
+          return;
+        }
+        try {
+          const imported = await importPdfPages(files);
+          setPdfPages(imported);
+          if (imported.some((p) => p.sourceKind === 'office')) {
+            void syncStatus();
+          }
+          lockAndOpenTool('pdf', true);
+          return;
+        } catch {
+          // Fall back to attaching to composer
+        }
+      }
+
+      const nextAttached: AttachedFileItem[] = [];
+      for (const f of files) {
+        let previewUrl: string | undefined;
+        let textSnippet: string | undefined;
+        if (f.type.startsWith('image/') || f.type === 'application/pdf') {
+          previewUrl = createTrackedObjectUrl(f);
+        } else if (
+          f.type.startsWith('text/') ||
+          /\.(txt|md|csv)$/i.test(f.name)
+        ) {
+          try {
+            textSnippet = (await f.text()).slice(0, 600);
+          } catch {
+            // ignore
+          }
+        }
+        nextAttached.push({
+          id: nextId('att'),
+          file: f,
+          name: f.name,
+          sizeBytes: f.size,
+          mimeType: f.type || 'application/octet-stream',
+          previewUrl,
+          textSnippet
+        });
+      }
+      setAttachedFiles((prev) => [...prev, ...nextAttached]);
+    },
+    [
+      lockedToolId,
+      syncStatus,
+      announce,
+      appendNotice,
+      handlePickPhotoFile,
+      handlePickCompressFile,
+      handlePickExtractFile,
+      lockAndOpenTool
+    ]
+  );
+
+  // Web Share Target intake
+  useEffect(() => {
+    void (async () => {
+      const shared = await consumeSharedTargetPayload();
+      if (!shared) return;
+      if (shared.files.length > 0) {
+        await ingestFiles(shared.files, 'pdf');
+        lockAndOpenTool('pdf', true);
+      } else if (shared.url || shared.text) {
+        setQrInitialText(shared.url || shared.text);
+        lockAndOpenTool('qr', true);
+      }
+    })();
+    // Run once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Global drag-and-drop listeners
+  useEffect(() => {
+    let dragDepth = 0;
+
+    const hasFiles = (e: DragEvent) =>
+      Boolean(
+        e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')
+      );
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth += 1;
+      setIsDraggingGlobal(true);
+    };
+
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+    };
+
+    const onDragLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) {
+        setIsDraggingGlobal(false);
+      }
+    };
+
+    const onDrop = (e: DragEvent) => {
+      if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
+      e.preventDefault();
+      dragDepth = 0;
+      setIsDraggingGlobal(false);
+      void ingestFiles(Array.from(e.dataTransfer.files));
+    };
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [ingestFiles]);
+
+  // Escape closes Desktop Workbench
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isDesktop && workbench) {
+        setWorkbench(null);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isDesktop, workbench]);
+
+  const handleMovePdfPage = useCallback(
+    (pageId: string, direction: 'up' | 'down') => {
+      setPdfPages((prev) => {
+        const idx = prev.findIndex((p) => p.id === pageId);
+        if (idx < 0) return prev;
+        const target = direction === 'up' ? idx - 1 : idx + 1;
+        if (target < 0 || target >= prev.length) return prev;
+        const copy = [...prev];
+        const [moved] = copy.splice(idx, 1);
+        copy.splice(target, 0, moved);
+        announce(`${moved.name} pindah ke urutan ${target + 1}.`);
+        return copy;
+      });
+    },
+    [announce]
+  );
+
+  const handleReorderPdfToIndex = useCallback(
+    (pageId: string, targetIndex: number) => {
+      setPdfPages((prev) => {
+        const fromIdx = prev.findIndex((p) => p.id === pageId);
+        if (
+          fromIdx < 0 ||
+          targetIndex < 0 ||
+          targetIndex >= prev.length ||
+          fromIdx === targetIndex
+        ) {
+          return prev;
+        }
+        const copy = [...prev];
+        const [moved] = copy.splice(fromIdx, 1);
+        copy.splice(targetIndex, 0, moved);
+        return copy;
+      });
+    },
+    []
+  );
+
+  const handleRemovePdfPage = useCallback((pageId: string) => {
+    setPdfPages((prev) => {
+      const target = prev.find((p) => p.id === pageId);
+      if (target?.previewUrl) revokeTrackedObjectUrl(target.previewUrl);
+      return prev.filter((p) => p.id !== pageId);
+    });
+  }, []);
+
+  const handleResetSession = useCallback(() => {
+    messagesRef.current.forEach((m) => {
+      if (m.role === 'tool' && m.result?.remoteJob) {
+        void deleteRemoteFile(m.result.remoteJob.deleteUrl).catch(() => {});
+      }
+    });
+    revokeAllTrackedObjectUrls();
+    setMessages([]);
+    setAttachedFiles([]);
+    setPdfPages([]);
+    setWordInitialFile(undefined);
+    setPhotoState({ ratio: '3x4', bgColor: '#DB1514' });
+    setCompressState({ level: 'seimbang' });
+    setExtractState({});
+    setQrInitialText(undefined);
+    setLockedToolId(null);
+    setWorkbench(null);
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = 0;
+    }
+    void syncStatus();
+    announce('Halaman dibersihkan. Siap mulai pekerjaan baru.');
+  }, [syncStatus, announce]);
+
+  const handleSubmitChat = async (rawText: string) => {
+    const trimmed = rawText.trim();
+    const filesCopy = [...attachedFiles];
+    setAttachedFiles([]);
+
+    if (trimmed.startsWith('/')) {
+      const cmdWord = trimmed.split(/\s+/)[0].toLowerCase();
+      const matched = TOOLS.find((t) => t.cmd === cmdWord);
+      if (matched) {
+        lockAndOpenTool(matched.id, true);
+        if (filesCopy.length > 0) {
+          await ingestFiles(
+            filesCopy.map((f) => f.file),
+            matched.id
+          );
+        }
+        return;
+      }
+    }
+
+    appendUserMessage(trimmed || 'Kirim file', filesCopy);
+
+    if (lockedToolId) {
+      if (filesCopy.length > 0) {
+        await ingestFiles(
+          filesCopy.map((f) => f.file),
+          lockedToolId
+        );
+      }
+      if (trimmed) {
+        appendNotice(
+          'Siap, catatanmu sudah dicatat. Tinggal atur pilihannya di kartu lalu ketuk tombol proses ya.',
+          'info'
+        );
+      }
+      return;
+    }
+
+    if (filesCopy.length > 0 && !trimmed) {
+      await ingestFiles(
+        filesCopy.map((f) => f.file),
+        'pdf'
+      );
+      lockAndOpenTool('pdf', false);
+      return;
+    }
+
+    if (status.ai_global_exhausted) {
+      appendNotice(
+        `${status.ai_message || `Kuota pemakaian global sudah habis, kembali lagi ${status.ai_retry_after || 'nanti'}`}. Ketik / buat langsung pilih alat seperti PDF, Word, atau Pas Foto ya.`,
+        'warn'
+      );
+      return;
+    }
+
+    try {
+      let res = await sendChat({
+        mode: 'route',
+        message: trimmed
+      }).catch(async (err) => {
+        if (err instanceof ApiError && err.turnstileRequired) {
+          const token = await requestTurnstileToken();
+          return sendChat({
+            mode: 'route',
+            message: trimmed,
+            turnstile_token: token
+          });
+        }
+        throw err;
+      });
+
+      updateQuota(res.quota);
+
+      if (res.suggested_tool) {
+        if (res.reply) appendNotice(res.reply, 'info');
+        lockAndOpenTool(res.suggested_tool, false);
+        if (filesCopy.length > 0) {
+          await ingestFiles(
+            filesCopy.map((f) => f.file),
+            res.suggested_tool
+          );
+        }
+      } else {
+        appendNotice(
+          res.reply ||
+            'Aku bisa bantu ubah file ke PDF (/pdf), rapikan Word (/word), bikin CV (/cv), pas foto (/pas-photo), kecilin file (/compress), salin teks foto (/extract), atau bikin QR (/qr).',
+          'info'
+        );
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'AI_GLOBAL_QUOTA_EXHAUSTED') {
+          markAiExhausted(err.message, err.retryAfter);
+          appendNotice(
+            `${err.message}. Ketik / buat langsung pilih alat seperti PDF, Word, atau Pas Foto ya.`,
+            'warn'
+          );
+          return;
+        }
+        if (err.code === 'VPN_OR_TOR_BLOCKED') {
+          markVpnBlocked(err.message);
+          appendNotice(err.message, 'danger');
+          return;
+        }
+      }
+      appendNotice(
+        err instanceof Error
+          ? err.message
+          : 'Maaf, pesan belum bisa diproses. Kamu bisa langsung ketik / untuk pilih alat.',
+        'warn'
+      );
+    }
+  };
+
+  const activeEmptyReaction: MumuReactionOverride | null = useMemo(() => {
+    if (isDraggingGlobal) {
+      return {
+        mood: 'antusias',
+        speech: 'Lepas file-nya di sini ya, langsung muncul pratinjaunya!',
+        tilt: ''
+      };
+    }
+    return composerReaction;
+  }, [isDraggingGlobal, composerReaction]);
+
+  const activeWorkbenchMsg = useMemo(() => {
+    if (!workbench) return undefined;
+    return messages.find(
+      (m): m is ToolCardMessage => m.id === workbench.msgId && m.role === 'tool'
+    );
+  }, [workbench, messages]);
+
+  const panelOpenOnDesktop = Boolean(workbench && isDesktop);
+
+  return (
+    <>
+      <a
+        href="#main-workspace"
+        className="visually-hidden"
+        style={{
+          position: 'fixed',
+          top: 8,
+          left: 8,
+          zIndex: 100,
+          background: 'var(--accent)',
+          color: 'var(--accent-ink)',
+          padding: '10px 14px',
+          borderRadius: 8,
+          fontWeight: 600
+        }}
+      >
+        Lompat ke ruang kerja utama
+      </a>
+
+      <div id="live-polite" className="visually-hidden" aria-live="polite" aria-atomic="true">
+        {politeLive}
+      </div>
+      <div id="live-assertive" className="visually-hidden" aria-live="assertive" aria-atomic="true">
+        {assertiveLive}
+      </div>
+
+      <div
+        id="drop-overlay"
+        className="drop-overlay"
+        hidden={!isDraggingGlobal}
+        aria-hidden={!isDraggingGlobal}
+      >
+        <div
+          className="tool-card flex flex-col items-center gap-2 text-center px-6 py-5"
+          style={{
+            boxShadow: 'var(--shadow-float)',
+            borderColor: 'var(--accent)'
+          }}
+        >
+          <MumuMascot mood="antusias" size={64} />
+          <span className="font-bold text-base">Lepas file di sini</span>
+          <span className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+            Pratinjau gambar atau dokumen langsung muncul otomatis.
+          </span>
+        </div>
+      </div>
+
+      <div
+        id="app-shell"
+        className="app-shell"
+        data-panel-open={panelOpenOnDesktop ? 'true' : 'false'}
+      >
+        <Header
+          status={status}
+          hasMessages={messages.length > 0}
+          theme={theme}
+          onResetSession={handleResetSession}
+          onOpenQuota={() => {
+            void syncStatus();
+            setQuotaDialogOpen(true);
+          }}
+          onToggleTheme={() =>
+            setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
+          }
+        />
+
+        <main
+          id="main-workspace"
+          className="workspace-grid"
+          data-panel-open={panelOpenOnDesktop ? 'true' : 'false'}
+        >
+          <div className="chat-column">
+            <GlobalGuardBanner status={status} />
+
+            <div id="chat-scroll" ref={chatScrollRef} className="chat-scroll">
+              <div id="chat-stream" className="chat-inner">
+                {messages.length === 0 ? (
+                  <EmptyState
+                    status={status}
+                    reactionOverride={activeEmptyReaction}
+                    onSelectTool={(toolId) => lockAndOpenTool(toolId, true)}
+                    onAnnounce={(txt) => announce(txt)}
+                  />
+                ) : (
+                  messages.map((msg) => {
+                    if (msg.role === 'user') {
+                      return (
+                        <div key={msg.id} className="flex justify-end">
+                          <div
+                            className="max-w-[85%] rounded-[14px] px-4 py-2.5 text-[0.9375rem] leading-relaxed"
+                            style={{
+                              background: 'var(--bg-muted)',
+                              color: 'var(--ink-primary)'
+                            }}
+                          >
+                            <div>{msg.text}</div>
+                            {msg.files.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {msg.files.map((f, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="inline-flex items-center gap-2 text-xs font-mono-tabular p-1.5 pr-2.5 rounded-[8px]"
+                                    style={{
+                                      background: 'var(--bg-surface)',
+                                      border: '1px solid var(--border-subtle)'
+                                    }}
+                                  >
+                                    {f.previewUrl &&
+                                    f.mimeType.startsWith('image/') ? (
+                                      <img
+                                        src={f.previewUrl}
+                                        alt={`Lampiran ${f.name}`}
+                                        width={28}
+                                        height={28}
+                                        className="w-7 h-7 rounded-[5px] object-cover shrink-0"
+                                      />
+                                    ) : (
+                                      <span
+                                        className="w-7 h-7 rounded-[5px] flex items-center justify-center shrink-0 text-[0.65rem] font-bold"
+                                        style={{
+                                          background: 'var(--accent-soft)',
+                                          color: 'var(--accent)'
+                                        }}
+                                      >
+                                        FILE
+                                      </span>
+                                    )}
+                                    <span className="truncate max-w-[140px]">
+                                      {f.name}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (msg.role === 'notice') {
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`status-banner ${msg.tone} items-center`}
+                        >
+                          <div className="shrink-0">
+                            <MumuMascot
+                              mood={msg.tone === 'info' ? 'ramah' : 'maaf'}
+                              size={38}
+                            />
+                          </div>
+                          <div>{msg.text}</div>
+                        </div>
+                      );
+                    }
+
+                    switch (msg.toolId) {
+                      case 'pdf':
+                        return (
+                          <PdfToolCard
+                            key={msg.id}
+                            msg={msg}
+                            pages={pdfPages}
+                            onMovePage={handleMovePdfPage}
+                            onReorderToIndex={handleReorderPdfToIndex}
+                            onRemovePage={handleRemovePdfPage}
+                            onAppendPages={(newPages) =>
+                              setPdfPages((prev) => [...prev, ...newPages])
+                            }
+                            onUpdateMessage={updateToolMessage}
+                            onSyncStatus={syncStatus}
+                            onQuotaUpdated={updateQuota}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onOpenWorkbench={setWorkbench}
+                            onDeleteResult={handleDeleteResult}
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                      case 'word':
+                        return (
+                          <WordToolCard
+                            key={msg.id}
+                            msg={msg}
+                            initialFile={wordInitialFile}
+                            onUpdateMessage={updateToolMessage}
+                            onQuotaUpdated={updateQuota}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onOpenWorkbench={setWorkbench}
+                            onDeleteResult={handleDeleteResult}
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                      case 'cv':
+                        return (
+                          <CvToolCard
+                            key={msg.id}
+                            msg={msg}
+                            status={status}
+                            cvInput={cvInput}
+                            onChangeCvInput={setCvInput}
+                            onUpdateMessage={updateToolMessage}
+                            onQuotaUpdated={updateQuota}
+                            onAiExhausted={markAiExhausted}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onOpenWorkbench={setWorkbench}
+                            onDeleteResult={handleDeleteResult}
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                      case 'pas-photo':
+                        return (
+                          <PasPhotoToolCard
+                            key={msg.id}
+                            msg={msg}
+                            photoState={photoState}
+                            onChangePhotoState={setPhotoState}
+                            onPickPhotoFile={handlePickPhotoFile}
+                            onUpdateMessage={updateToolMessage}
+                            onQuotaUpdated={updateQuota}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onOpenWorkbench={setWorkbench}
+                            onDeleteResult={handleDeleteResult}
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                      case 'compress':
+                        return (
+                          <CompressToolCard
+                            key={msg.id}
+                            msg={msg}
+                            compressState={compressState}
+                            onChangeCompressState={setCompressState}
+                            onPickCompressFile={handlePickCompressFile}
+                            onUpdateMessage={updateToolMessage}
+                            onQuotaUpdated={updateQuota}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onOpenWorkbench={setWorkbench}
+                            onDeleteResult={handleDeleteResult}
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                      case 'extract':
+                        return (
+                          <ExtractToolCard
+                            key={msg.id}
+                            msg={msg}
+                            extractState={extractState}
+                            onPickExtractFile={handlePickExtractFile}
+                            onUpdateMessage={updateToolMessage}
+                            onQuotaUpdated={updateQuota}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onOpenWorkbench={setWorkbench}
+                            onDeleteResult={handleDeleteResult}
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                      case 'qr':
+                        return (
+                          <QrToolCard
+                            key={msg.id}
+                            msg={msg}
+                            status={status}
+                            initialText={qrInitialText}
+                            onUpdateMessage={updateToolMessage}
+                            onQuotaUpdated={updateQuota}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onDeleteResult={handleDeleteResult}
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                    }
+                  })
+                )}
+              </div>
+            </div>
+
+            <Composer
+              status={status}
+              lockedToolId={lockedToolId}
+              attachedFiles={attachedFiles}
+              onUnlockTool={() => setLockedToolId(null)}
+              onSelectSlashTool={(toolId) => lockAndOpenTool(toolId, true)}
+              onPickFiles={(files) => {
+                void ingestFiles(files);
+              }}
+              onRemoveAttachedFile={(id) => {
+                setAttachedFiles((prev) => {
+                  const target = prev.find((f) => f.id === id);
+                  if (target?.previewUrl) revokeTrackedObjectUrl(target.previewUrl);
+                  return prev.filter((f) => f.id !== id);
+                });
+              }}
+              onSubmitMessage={(txt) => {
+                void handleSubmitChat(txt);
+              }}
+              onFocusStateChange={(focused, isSlashTyping) => {
+                if (!focused) {
+                  document.documentElement.style.setProperty('--eye-y', '0px');
+                  setComposerReaction(null);
+                  return;
+                }
+                document.documentElement.style.setProperty('--eye-x', '0px');
+                document.documentElement.style.setProperty('--eye-y', '2.4px');
+                setComposerReaction({
+                  mood: isSlashTyping ? 'antusias' : 'penasaran',
+                  speech: isSlashTyping
+                    ? 'Nah, tinggal pilih alat yang kamu butuhin!'
+                    : 'Tulis aja mau bikin apa, atau ketik / buat pilih cepat!',
+                  tilt: 'down'
+                });
+              }}
+            />
+          </div>
+
+          <WorkbenchPanel
+            workbench={workbench}
+            isDesktop={isDesktop}
+            pdfPages={pdfPages}
+            cvInput={cvInput}
+            activeMsg={activeWorkbenchMsg}
+            photoState={photoState}
+            onMovePdfPage={handleMovePdfPage}
+            onReorderPdfIndex={handleReorderPdfToIndex}
+            onOpenWorkbench={setWorkbench}
+            onClose={() => setWorkbench(null)}
+          />
+        </main>
+      </div>
+
+      <QuotaDialog
+        open={quotaDialogOpen}
+        status={status}
+        onClose={() => setQuotaDialogOpen(false)}
+      />
+
+      <TurnstileDialog
+        open={turnstileOpen}
+        siteKey={status.turnstile_site_key || ''}
+        theme={theme}
+        onVerified={(token) => {
+          setTurnstileOpen(false);
+          turnstileResolverRef.current?.(token);
+          turnstileResolverRef.current = null;
+        }}
+        onCancel={() => {
+          setTurnstileOpen(false);
+          turnstileResolverRef.current?.(undefined);
+          turnstileResolverRef.current = null;
+        }}
+      />
+    </>
+  );
+}
+export default App;

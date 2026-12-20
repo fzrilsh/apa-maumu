@@ -1,0 +1,158 @@
+package gemini
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"apamaumu/backend/internal/config"
+	"apamaumu/backend/internal/store"
+)
+
+func TestGeminiGenerateSuccessRouteAndCV(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []map[string]any{
+				{
+					"content": map[string]any{
+						"parts": []map[string]string{
+							{"text": `{"reply":"Ayo rapikan skripsimu pakai alat Word.","suggested_tool":"word"}`},
+						},
+					},
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	st := store.NewMemoryStore()
+	c := NewClient(config.Config{
+		GeminiAPIKey:  "test-key",
+		GeminiModel:   "gemini-2.5-flash",
+		GeminiBaseURL: srv.URL,
+	}, st)
+
+	resp, err := c.Generate(context.Background(), ChatRequest{
+		Mode:    "route",
+		Message: "tolong rapikan margin skripsi saya",
+	})
+	if err != nil {
+		t.Fatalf("unexpected generate error: %v", err)
+	}
+	if resp.SuggestedTool != "word" || resp.Reply == "" {
+		t.Fatalf("unexpected response: %+v", resp)
+	}
+
+	// Verify CV mode structured camelCase JSON
+	cvSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []map[string]any{
+				{
+					"content": map[string]any{
+						"parts": []map[string]string{
+							{"text": `{"reply":"CV kamu sudah siap.","cv_data":{"fullName":"Budi Santoso","roleTitle":"Software Engineer","summary":"Ringkasan","experiences":[{"role":"Intern","company":"PT Maju","period":"2024","bullets":["Meningkatkan kecepatan API 30%"]}],"education":[{"degree":"S1 Informatika","institution":"ITB","period":"2020-2024"}],"skills":["Go","TypeScript"]}}`},
+						},
+					},
+				},
+			},
+		})
+	}))
+	defer cvSrv.Close()
+
+	cCV := NewClient(config.Config{
+		GeminiAPIKey:  "test-key",
+		GeminiModel:   "gemini-2.5-flash",
+		GeminiBaseURL: cvSrv.URL,
+	}, st)
+	cvResp, err := cCV.Generate(context.Background(), ChatRequest{
+		Mode:    "cv",
+		Message: "buat cv",
+	})
+	if err != nil {
+		t.Fatalf("unexpected cv generate error: %v", err)
+	}
+	if cvResp.CVData == nil || cvResp.CVData.FullName != "Budi Santoso" || cvResp.CVData.RoleTitle != "Software Engineer" {
+		t.Fatalf("unexpected cv_data: %+v", cvResp.CVData)
+	}
+}
+
+func TestGeminiCircuitBreakerOnResourceExhausted(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":429,"message":"Quota exceeded for GenerateRequestsPerDay","status":"RESOURCE_EXHAUSTED"}}`))
+	}))
+	defer srv.Close()
+
+	st := store.NewMemoryStore()
+	loc := store.WIBLocation()
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, loc)
+
+	c := NewClient(config.Config{
+		GeminiAPIKey:  "test-key",
+		GeminiModel:   "gemini-2.5-flash",
+		GeminiBaseURL: srv.URL,
+	}, st)
+	c.SetNowFunc(func() time.Time { return now })
+
+	_, err := c.Generate(context.Background(), ChatRequest{Mode: "route", Message: "halo"})
+	var circuitErr *CircuitError
+	if !errors.As(err, &circuitErr) {
+		t.Fatalf("expected CircuitError on 429 RESOURCE_EXHAUSTED, got %v", err)
+	}
+	if circuitErr.Message != "Kuota pemakaian global sudah habis, kembali lagi hari ini pukul 15.00 WIB" {
+		t.Fatalf("unexpected Indonesian message: %q", circuitErr.Message)
+	}
+
+	// Subsequent call must short-circuit without hitting Gemini upstream!
+	_, err2 := c.Generate(context.Background(), ChatRequest{Mode: "cv", Message: "buat cv"})
+	if !errors.As(err2, &circuitErr) {
+		t.Fatalf("expected short-circuit CircuitError, got %v", err2)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected exactly 1 upstream call when circuit breaker tripped, got %d", calls.Load())
+	}
+}
+
+func TestGeminiCircuitBreakerAfterThreeConsecutive429(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":429,"message":"Rate limit per minute exceeded","status":"RESOURCE_EXHAUSTED"}}`))
+	}))
+	defer srv.Close()
+
+	st := store.NewMemoryStore()
+	loc := store.WIBLocation()
+	now := time.Date(2026, 12, 20, 16, 0, 0, 0, loc)
+
+	c := NewClient(config.Config{
+		GeminiAPIKey:  "test-key",
+		GeminiModel:   "gemini-2.5-flash",
+		GeminiBaseURL: srv.URL,
+	}, st)
+	c.SetNowFunc(func() time.Time { return now })
+
+	// 1st and 2nd transient RPM 429 -> ErrRateLimited (circuit still closed)
+	for i := 1; i <= 2; i++ {
+		_, err := c.Generate(context.Background(), ChatRequest{Mode: "route", Message: "hi"})
+		if !errors.Is(err, ErrRateLimited) {
+			t.Fatalf("call #%d expected ErrRateLimited, got %v", i, err)
+		}
+	}
+
+	// 3rd consecutive 429 within 1 minute trips global circuit breaker
+	_, err := c.Generate(context.Background(), ChatRequest{Mode: "route", Message: "hi"})
+	var circuitErr *CircuitError
+	if !errors.As(err, &circuitErr) {
+		t.Fatalf("3rd consecutive 429 should trip circuit breaker, got %v", err)
+	}
+	if circuitErr.Message != "Kuota pemakaian global sudah habis, kembali lagi besok pukul 15.00 WIB" {
+		t.Fatalf("unexpected message after 15.00 WIB: %q", circuitErr.Message)
+	}
+}

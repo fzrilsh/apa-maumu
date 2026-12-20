@@ -1,0 +1,344 @@
+import { describe, expect, it, vi, afterEach } from 'vitest';
+import JSZip from 'jszip';
+import { PDFDocument } from 'pdf-lib';
+import {
+  Document,
+  Packer,
+  Paragraph,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun
+} from 'docx';
+import {
+  buildMergedPdf,
+  createTextPdfPage,
+  formatWordDocument,
+  generateQrCode,
+  importPdfPages,
+  renderCvPdfAndDocx
+} from '../index';
+import type { CvStructuredData, WordFormatConfig } from '../../types/tools';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('qrEngine', () => {
+  it('generates real SVG and PNG bytes for URL, WhatsApp, and WiFi payloads', async () => {
+    const urlQr = await generateQrCode({
+      mode: 'url',
+      content: 'apamaumu.id'
+    });
+    expect(urlQr.encodedPayload).toBe('https://apamaumu.id');
+    expect(urlQr.svgString).toContain('<svg');
+    expect(urlQr.svgString).toContain('</svg>');
+    expect(urlQr.pngDataUrl.startsWith('data:image/png;base64,')).toBe(true);
+    const pngBytes = new Uint8Array(await urlQr.pngBlob.arrayBuffer());
+    expect(pngBytes[0]).toBe(0x89);
+    expect(pngBytes[1]).toBe(0x50);
+    expect(pngBytes[2]).toBe(0x4e);
+    expect(pngBytes[3]).toBe(0x47);
+
+    const waQr = await generateQrCode({
+      mode: 'whatsapp',
+      content: '',
+      phone: '0812-3456-7890',
+      message: 'Halo Mumu'
+    });
+    expect(waQr.encodedPayload).toBe('https://wa.me/6281234567890?text=Halo%20Mumu');
+
+    const wifiQr = await generateQrCode({
+      mode: 'wifi',
+      content: '',
+      ssid: 'KopiPagi',
+      encryption: 'WPA',
+      password: 'rahasia;123'
+    });
+    expect(wifiQr.encodedPayload).toBe('WIFI:T:WPA;S:KopiPagi;P:rahasia\\;123;;');
+  });
+
+  it('rejects empty QR input with a clear Indonesian message', async () => {
+    await expect(
+      generateQrCode({ mode: 'text', content: '   ' })
+    ).rejects.toThrow(/Masukkan teks/);
+  });
+});
+
+describe('wordEngine', () => {
+  const skripsiConfig: WordFormatConfig = {
+    presetId: 'skripsi',
+    label: 'Skripsi / Paper Indonesia',
+    summary: 'A4, Margin 4-4-3-3 cm, Times New Roman 12pt, Spasi 1.5, Rata Kanan-Kiri',
+    paper: 'A4',
+    topCm: 4,
+    leftCm: 4,
+    bottomCm: 3,
+    rightCm: 3,
+    fontFamily: 'Times New Roman',
+    fontSizePt: 12,
+    lineSpacing: 1.5,
+    alignment: 'both'
+  };
+
+  it('formats an existing .docx to A4 4-4-3-3 twips while preserving text, tables, and embedded images', async () => {
+    const sampleDoc = new Document({
+      sections: [
+        {
+          children: [
+            new Paragraph({
+              children: [new TextRun({ text: 'Bab I Pendahuluan Skripsi', bold: true })]
+            }),
+            new Table({
+              rows: [
+                new TableRow({
+                  children: [
+                    new TableCell({ children: [new Paragraph('Kolom Satu')] }),
+                    new TableCell({ children: [new Paragraph('Kolom Dua')] })
+                  ]
+                })
+              ]
+            })
+          ]
+        }
+      ]
+    });
+
+    const baseBytes = new Uint8Array(await Packer.toArrayBuffer(sampleDoc));
+    // Inject a drawing paragraph and media asset into the source .docx to verify preservation
+    const srcZip = await JSZip.loadAsync(baseBytes);
+    const origXml = await srcZip.file('word/document.xml')!.async('string');
+    const xmlWithDrawing = origXml.replace(
+      '</w:body>',
+      '<w:p><w:r><w:drawing><wp:inline><a:graphic/></wp:inline></w:drawing></w:r></w:p></w:body>'
+    );
+    srcZip.file('word/document.xml', xmlWithDrawing);
+    srcZip.file('word/media/sample.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    const enrichedBytes = await srcZip.generateAsync({ type: 'uint8array' });
+
+    const inputFile = new File([new Uint8Array(enrichedBytes)], 'draft-skripsi.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+
+    const result = await formatWordDocument({
+      file: inputFile,
+      config: skripsiConfig
+    });
+
+    expect(result.fileName).toBe('draft-skripsi-rapi.docx');
+    const outZip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const outDocXml = await outZip.file('word/document.xml')!.async('string');
+    const outStylesXml = await outZip.file('word/styles.xml')!.async('string');
+
+    // Verify exact A4 dimensions & 4-4-3-3 cm twips (1 cm = 567 twips)
+    expect(outDocXml).toContain('<w:pgSz w:w="11906" w:h="16838"/>');
+    expect(outDocXml).toContain('w:top="2268"');
+    expect(outDocXml).toContain('w:left="2268"');
+    expect(outDocXml).toContain('w:bottom="1701"');
+    expect(outDocXml).toContain('w:right="1701"');
+
+    // Verify font, size, line spacing 1.5 (360), and justify alignment
+    expect(outDocXml).toContain('w:ascii="Times New Roman"');
+    expect(outDocXml).toContain('<w:sz w:val="24"/>');
+    expect(outDocXml).toContain('w:line="360"');
+    expect(outDocXml).toContain('<w:jc w:val="both"/>');
+
+    // Verify styles.xml defaults updated
+    expect(outStylesXml).toContain('w:ascii="Times New Roman"');
+    expect(outStylesXml).toContain('<w:sz w:val="24"/>');
+
+    // Verify existing text, bold formatting, table, drawing, and media preserved
+    expect(outDocXml).toContain('Bab I Pendahuluan Skripsi');
+    expect(outDocXml).toContain('<w:b/>');
+    expect(outDocXml).toContain('<w:tbl>');
+    expect(outDocXml).toContain('Kolom Satu');
+    expect(outDocXml).toContain('<w:drawing>');
+    expect(outZip.file('word/media/sample.png')).not.toBeNull();
+  });
+
+  it('creates a valid formatted .docx from plain pasted text and supports F4/Letter presets', async () => {
+    const suratConfig: WordFormatConfig = {
+      presetId: 'surat',
+      label: 'Surat Resmi / Dinas',
+      summary: 'F4, Margin 2.5 cm',
+      paper: 'F4',
+      topCm: 2.5,
+      leftCm: 2.5,
+      bottomCm: 2.5,
+      rightCm: 2.5,
+      fontFamily: 'Times New Roman',
+      fontSizePt: 12,
+      lineSpacing: 1.0,
+      alignment: 'left'
+    };
+
+    const result = await formatWordDocument({
+      rawText: 'Kepada Yth. Bapak/Ibu Pimpinan\n\nDengan hormat, bersama surat ini kami sampaikan.',
+      fileName: 'surat-permohonan',
+      config: suratConfig
+    });
+
+    expect(result.fileName).toBe('surat-permohonan-rapi.docx');
+    const outZip = await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const outDocXml = await outZip.file('word/document.xml')!.async('string');
+
+    expect(outDocXml).toContain('<w:pgSz w:w="12240" w:h="18720"/>');
+    expect(outDocXml).toContain('w:top="1418"');
+    expect(outDocXml).toContain('w:line="240"');
+    expect(outDocXml).toContain('Kepada Yth. Bapak/Ibu Pimpinan');
+  });
+});
+
+describe('pdfEngine', () => {
+  it('imports multi-page PDFs, adds text pages, reorders pages, and builds a valid merged PDF', async () => {
+    const pdfA = await PDFDocument.create();
+    pdfA.addPage([400, 600]);
+    pdfA.addPage([500, 700]);
+    const pdfABytes = new Uint8Array(await pdfA.save());
+
+    const pdfB = await PDFDocument.create();
+    pdfB.addPage([600, 800]);
+    const pdfBBytes = new Uint8Array(await pdfB.save());
+
+    const fileA = new File([pdfABytes], 'lampiran-a.pdf', { type: 'application/pdf' });
+    const fileB = new File([pdfBBytes], 'lampiran-b.pdf', { type: 'application/pdf' });
+
+    const imported = await importPdfPages([fileA, fileB]);
+    expect(imported).toHaveLength(3);
+    expect(imported[0].pageIndex).toBe(0);
+    expect(imported[1].pageIndex).toBe(1);
+    expect(imported[2].pageIndex).toBe(0);
+
+    const textPage = await createTextPdfPage('# Ringkasan Lampiran\nIni catatan tambahan.', 'Catatan');
+
+    // Reorder: pdfB page 0, textPage, pdfA page 1 (omit pdfA page 0)
+    const reordered = [imported[2], textPage, imported[1]];
+    const merged = await buildMergedPdf(reordered, 'berkas-ujian');
+
+    expect(merged.fileName).toBe('berkas-ujian.pdf');
+    expect(merged.pageCount).toBe(3);
+
+    const outBytes = new Uint8Array(await merged.blob.arrayBuffer());
+    const header = new TextDecoder().decode(outBytes.slice(0, 5));
+    expect(header).toBe('%PDF-');
+
+    const loaded = await PDFDocument.load(outBytes);
+    expect(loaded.getPageCount()).toBe(3);
+    // Verify reordered page sizes match [pdfB(600x800), A4 text(595.28x841.89), pdfA p2(500x700)]
+    expect(Math.round(loaded.getPage(0).getWidth())).toBe(600);
+    expect(Math.round(loaded.getPage(1).getWidth())).toBe(595);
+    expect(Math.round(loaded.getPage(2).getWidth())).toBe(500);
+  });
+
+  it('imports Office documents via worker API and cleans up remote temporary file', async () => {
+    const convertedPdf = await PDFDocument.create();
+    convertedPdf.addPage([595, 842]);
+    const convertedBytes = new Uint8Array(await convertedPdf.save());
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/worker/office-to-pdf' && init?.method === 'POST') {
+        return new Response(
+          JSON.stringify({
+            job_id: 'job-123',
+            filename: 'laporan.pdf',
+            size_bytes: convertedBytes.byteLength,
+            download_url: '/api/files/job-123?sig=abc',
+            delete_url: '/api/files/job-123?sig=abc',
+            expires_at: new Date(Date.now() + 60000).toISOString(),
+            ttl_seconds: 60,
+            quota: {
+              file_bytes_used: 1024,
+              file_bytes_max: 15728640,
+              cv_used: 0,
+              cv_max: 1,
+              qr_used: 0,
+              qr_max: 10,
+              ai_used: 0,
+              ai_max: 20,
+              reset_at_wib: '2026-12-21T00:00:00+07:00'
+            }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url === '/api/files/job-123?sig=abc' && (!init?.method || init.method === 'GET')) {
+        return new Response(convertedBytes, {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf' }
+        });
+      }
+      if (url === '/api/files/job-123?sig=abc' && init?.method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      return new Response('Not Found', { status: 404 });
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const docxFile = new File([new Uint8Array([0x50, 0x4b, 0x03, 0x04])], 'laporan.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+
+    const pages = await importPdfPages([docxFile]);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].sourceKind).toBe('office');
+    expect(pages[0].typeLabel).toBe('Dokumen Office Hal. 1');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('cvEngine', () => {
+  it('deterministically renders ATS-safe 1-column PDF and table-free DOCX', async () => {
+    const sampleCv: CvStructuredData = {
+      fullName: 'Budi Santoso',
+      roleTitle: 'Frontend Developer',
+      email: 'budi@example.com',
+      phone: '08123456789',
+      location: 'Jakarta, Indonesia',
+      summary: 'Pengembang antarmuka web dengan pengalaman 3 tahun membangun aplikasi responsif.',
+      experiences: [
+        {
+          role: 'Frontend Engineer',
+          company: 'PT Karya Digital',
+          period: 'Jan 2023 - Sekarang',
+          bullets: [
+            'Meningkatkan kecepatan muat halaman sebesar 35% melalui optimasi aset.',
+            'Membangun komponen formulir aksesibel yang dipakai 50.000 pengguna bulanan.'
+          ]
+        }
+      ],
+      education: [
+        {
+          degree: 'S1 Teknik Informatika',
+          institution: 'Universitas Indonesia',
+          period: '2018 - 2022',
+          details: 'IPK 3.72 / 4.00'
+        }
+      ],
+      skills: ['TypeScript', 'React', 'Tailwind CSS', 'Pengujian Otomatis'],
+      certifications: ['Google Mobile Web Specialist']
+    };
+
+    const output = await renderCvPdfAndDocx(sampleCv);
+    expect(output.pdfFileName).toBe('cv-ats-budi-santoso.pdf');
+    expect(output.docxFileName).toBe('cv-ats-budi-santoso.docx');
+
+    // Verify PDF validity
+    const pdfBytes = new Uint8Array(await output.pdfBlob.arrayBuffer());
+    expect(new TextDecoder().decode(pdfBytes.slice(0, 5))).toBe('%PDF-');
+    const pdfDoc = await PDFDocument.load(pdfBytes);
+    expect(pdfDoc.getPageCount()).toBeGreaterThanOrEqual(1);
+
+    // Verify DOCX validity & strict ATS 1-column rule (zero <w:tbl> elements)
+    const docxZip = await JSZip.loadAsync(await output.docxBlob.arrayBuffer());
+    const docXml = await docxZip.file('word/document.xml')!.async('string');
+    expect(docXml).toContain('Budi Santoso');
+    expect(docXml).toContain('PENGALAMAN KERJA');
+    expect(docXml).toContain('PT Karya Digital');
+    expect(docXml).toContain('KEAHLIAN');
+    expect(docXml).not.toContain('<w:tbl>');
+    expect(docXml).not.toContain('<w:cols w:num="2"');
+  });
+});

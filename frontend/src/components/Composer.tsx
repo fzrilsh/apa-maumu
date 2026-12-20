@@ -1,0 +1,458 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { AttachedFileItem } from '../types/app';
+import type { AppStatusResponse, ToolId } from '../types/tools';
+import {
+  TOOLS,
+  getToolBlockReason,
+  getToolById
+} from '../lib/toolRegistry';
+import { ToolIcon } from './ToolIcon';
+
+interface ComposerProps {
+  status: AppStatusResponse;
+  lockedToolId: ToolId | null;
+  attachedFiles: AttachedFileItem[];
+  onUnlockTool: () => void;
+  onSelectSlashTool: (toolId: ToolId) => void;
+  onPickFiles: (files: File[]) => void;
+  onRemoveAttachedFile: (id: string) => void;
+  onSubmitMessage: (text: string) => void;
+  onFocusStateChange: (focused: boolean, isSlashTyping: boolean) => void;
+}
+
+export function Composer({
+  status,
+  lockedToolId,
+  attachedFiles,
+  onUnlockTool,
+  onSelectSlashTool,
+  onPickFiles,
+  onRemoveAttachedFile,
+  onSubmitMessage,
+  onFocusStateChange
+}: ComposerProps) {
+  const [inputValue, setInputValue] = useState('');
+  const [slashOpen, setSlashOpen] = useState(false);
+  const [slashActiveIdx, setSlashActiveIdx] = useState(0);
+
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const slashQuery =
+    inputValue.startsWith('/') && !inputValue.includes(' ')
+      ? inputValue.toLowerCase()
+      : '';
+
+  const filteredTools = slashOpen
+    ? TOOLS.filter(
+        (t) =>
+          !slashQuery ||
+          t.cmd.toLowerCase().includes(slashQuery) ||
+          t.name.toLowerCase().includes(slashQuery) ||
+          t.shortDesc.toLowerCase().includes(slashQuery)
+      )
+    : [];
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        slashOpen &&
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setSlashOpen(false);
+      }
+    };
+    const onDocKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape' && slashOpen) {
+        setSlashOpen(false);
+      }
+    };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onDocKey);
+    return () => {
+      document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onDocKey);
+    };
+  }, [slashOpen]);
+
+  const resizeTextarea = (el: HTMLTextAreaElement) => {
+    el.style.height = '44px';
+    el.style.height = `${Math.max(44, Math.min(el.scrollHeight, 136))}px`;
+  };
+
+  const resetTextarea = () => {
+    setInputValue('');
+    if (textareaRef.current) {
+      textareaRef.current.style.height = '44px';
+    }
+  };
+
+  const vpnBlocked = status.vpn_blocked;
+  const fileLimitReached =
+    status.quota.file_bytes_used >= status.quota.file_bytes_max;
+
+  let placeholder = 'Ketik / atau pesan';
+  if (vpnBlocked) placeholder = 'Matikan VPN...';
+  else if (status.ai_global_exhausted && !lockedToolId)
+    placeholder = 'Ketik / pilih alat';
+  else if (lockedToolId) placeholder = 'Tulis catatan...';
+
+  const lockedTool = lockedToolId ? getToolById(lockedToolId) : null;
+
+  const handleChooseSlashTool = (toolId: ToolId) => {
+    setSlashOpen(false);
+    resetTextarea();
+    onSelectSlashTool(toolId);
+  };
+
+  const handleSubmit = () => {
+    const trimmed = inputValue.trim();
+    if (!trimmed && attachedFiles.length === 0) return;
+    setSlashOpen(false);
+    resetTextarea();
+    onSubmitMessage(trimmed);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashOpen && filteredTools.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashActiveIdx((prev) => (prev + 1) % filteredTools.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashActiveIdx(
+          (prev) => (prev - 1 + filteredTools.length) % filteredTools.length
+        );
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSlashOpen(false);
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        const chosen = filteredTools[slashActiveIdx] || filteredTools[0];
+        if (chosen && !getToolBlockReason(chosen, status)) {
+          handleChooseSlashTool(chosen.id);
+        }
+        return;
+      }
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+      handleSubmit();
+    }
+  };
+
+  return (
+    <div className="composer-dock">
+      <div className="composer-box" ref={containerRef}>
+        {slashOpen && filteredTools.length > 0 && (
+          <div
+            id="slash-menu"
+            className="slash-menu"
+            role="listbox"
+            aria-label="Pilih alat"
+          >
+            <div className="flex items-center justify-between px-2.5 py-1.5 mb-1">
+              <span
+                className="text-xs font-semibold"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                Pilih alat yang kamu butuhin
+              </span>
+              <span
+                className="text-xs font-mono-tabular"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                Esc tutup
+              </span>
+            </div>
+            <div id="slash-menu-list" className="flex flex-col gap-0.5">
+              {filteredTools.map((tool, idx) => {
+                const reason = getToolBlockReason(tool, status);
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === slashActiveIdx}
+                    data-tool-id={tool.id}
+                    data-active={idx === slashActiveIdx}
+                    disabled={Boolean(reason)}
+                    onClick={() => handleChooseSlashTool(tool.id)}
+                    className="slash-item"
+                  >
+                    <span
+                      className="w-8 h-8 rounded-[8px] flex items-center justify-center shrink-0"
+                      style={{
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent)'
+                      }}
+                    >
+                      <ToolIcon toolId={tool.id} size={18} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-semibold text-sm truncate">
+                        {tool.name}
+                      </span>
+                      <span
+                        className="block text-xs truncate mt-0.5"
+                        style={{ color: 'var(--ink-secondary)' }}
+                      >
+                        {tool.menuDesc}
+                      </span>
+                    </span>
+                    {reason ? (
+                      <span
+                        className="text-[0.7rem] font-medium px-2 py-0.5 rounded-[6px]"
+                        style={{
+                          background: 'var(--danger-bg)',
+                          color: 'var(--danger-fg)'
+                        }}
+                      >
+                        {reason}
+                      </span>
+                    ) : (
+                      <span
+                        className="font-mono-tabular text-xs font-medium"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        {tool.cmd}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <form
+          id="chat-form"
+          className="composer-surface"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSubmit();
+          }}
+        >
+          {lockedTool && (
+            <div
+              id="locked-tool-bar"
+              className="flex items-center justify-between gap-2 pb-2 mb-1.5 border-b px-1"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  id="locked-tool-cmd"
+                  className="font-mono-tabular text-xs font-semibold px-2 py-0.5 rounded-[6px]"
+                  style={{
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)'
+                  }}
+                >
+                  {lockedTool.cmd}
+                </span>
+                <span
+                  id="locked-tool-desc"
+                  className="text-xs font-medium truncate"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  {lockedTool.name}
+                </span>
+              </div>
+              <button
+                type="button"
+                id="unlock-tool-btn"
+                onClick={onUnlockTool}
+                className="min-w-[44px] min-h-[44px] px-2.5 rounded-[8px] text-xs font-medium"
+                style={{
+                  color: 'var(--ink-secondary)',
+                  background: 'var(--bg-muted)'
+                }}
+                aria-label="Ganti alat lain"
+              >
+                Ganti
+              </button>
+            </div>
+          )}
+
+          {attachedFiles.length > 0 && (
+            <div id="attached-files-bar" className="flex flex-wrap gap-1.5 pb-2 px-1">
+              {attachedFiles.map((f) => (
+                <span
+                  key={f.id}
+                  className="inline-flex items-center gap-1.5 text-xs p-1 pr-1.5 rounded-[8px]"
+                  style={{ background: 'var(--bg-muted)' }}
+                >
+                  {f.previewUrl && f.mimeType.startsWith('image/') ? (
+                    <img
+                      src={f.previewUrl}
+                      alt={`Pratinjau ${f.name}`}
+                      width={24}
+                      height={24}
+                      className="w-6 h-6 rounded-[5px] object-cover shrink-0"
+                    />
+                  ) : (
+                    <span
+                      className="w-6 h-6 rounded-[5px] flex items-center justify-center shrink-0 text-[0.6rem] font-mono-tabular font-bold"
+                      style={{
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent)'
+                      }}
+                    >
+                      F
+                    </span>
+                  )}
+                  <span className="max-w-[140px] truncate">{f.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveAttachedFile(f.id)}
+                    className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center font-bold rounded -my-1 -mr-1"
+                    aria-label={`Hapus ${f.name}`}
+                  >
+                    &times;
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <div className="composer-row">
+            <input
+              ref={fileInputRef}
+              id="file-picker-input"
+              type="file"
+              multiple
+              accept={lockedTool?.acceptFiles || undefined}
+              className="visually-hidden"
+              aria-label="Pilih file dari perangkat"
+              onChange={(e) => {
+                const picked = Array.from(e.target.files || []);
+                if (picked.length > 0) onPickFiles(picked);
+                e.target.value = '';
+              }}
+            />
+
+            <button
+              type="button"
+              id="attach-file-btn"
+              disabled={vpnBlocked || fileLimitReached}
+              onClick={() => fileInputRef.current?.click()}
+              className="btn-icon shrink-0"
+              aria-label="Lampirkan foto atau dokumen"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              id="slash-trigger-btn"
+              disabled={vpnBlocked}
+              onClick={() => {
+                setSlashActiveIdx(0);
+                setSlashOpen((prev) => !prev);
+              }}
+              className="btn-icon shrink-0 font-mono-tabular font-bold text-[1.05rem]"
+              style={{ color: 'var(--accent)' }}
+              aria-label="Buka daftar alat"
+              aria-expanded={slashOpen}
+              aria-controls="slash-menu"
+            >
+              /
+            </button>
+
+            <div className="flex-1 min-w-0 flex items-center">
+              <label htmlFor="chat-input" className="visually-hidden">
+                Ketik perintah atau pesanmu di sini
+              </label>
+              <textarea
+                ref={textareaRef}
+                id="chat-input"
+                rows={1}
+                disabled={vpnBlocked}
+                value={inputValue}
+                placeholder={placeholder}
+                className="chat-textarea"
+                onFocus={() =>
+                  onFocusStateChange(
+                    true,
+                    inputValue.startsWith('/') && !inputValue.includes(' ')
+                  )
+                }
+                onBlur={() => onFocusStateChange(false, false)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInputValue(val);
+                  resizeTextarea(e.target);
+                  const isSlash = val.startsWith('/') && !val.includes(' ');
+                  if (isSlash) {
+                    setSlashActiveIdx(0);
+                    setSlashOpen(true);
+                  } else if (slashOpen) {
+                    setSlashOpen(false);
+                  }
+                  onFocusStateChange(true, isSlash);
+                }}
+                onKeyDown={handleKeyDown}
+              />
+            </div>
+
+            <button
+              type="submit"
+              id="send-btn"
+              disabled={vpnBlocked}
+              className="btn-primary shrink-0 !px-3.5"
+              aria-label="Kirim"
+            >
+              <span className="hidden sm:inline">Kirim</span>
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 12h14" />
+                <path d="m12 5 7 7-7 7" />
+              </svg>
+            </button>
+          </div>
+        </form>
+
+        <p
+          className="mt-2 text-center text-xs"
+          style={{ color: 'var(--ink-secondary)' }}
+        >
+          Gratis tanpa login. File terhapus otomatis dalam{' '}
+          <span className="font-mono-tabular font-medium">1 menit</span>.
+        </p>
+      </div>
+    </div>
+  );
+}

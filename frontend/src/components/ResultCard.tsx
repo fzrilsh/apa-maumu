@@ -1,0 +1,226 @@
+import { useState } from 'react';
+import type { ToolCardMessage } from '../types/app';
+import { triggerBlobDownload } from '../lib/objectUrls';
+import { MumuMascot } from './MumuMascot';
+
+function formatCountdown(seconds: number): string {
+  const s = Math.max(0, seconds);
+  const mins = String(Math.floor(s / 60)).padStart(2, '0');
+  const secs = String(s % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+interface ResultCardProps {
+  msg: ToolCardMessage;
+  onDeleteNow: (msgId: string) => void;
+  onRetry?: () => void;
+  onAnnounce: (text: string) => void;
+}
+
+export function ResultCard({
+  msg,
+  onDeleteNow,
+  onRetry,
+  onAnnounce
+}: ResultCardProps) {
+  const [copied, setCopied] = useState(false);
+
+  if (msg.status === 'loading') {
+    return (
+      <div
+        className="mt-4 p-3.5 rounded-[12px] flex items-center gap-3"
+        style={{ background: 'var(--bg-muted)' }}
+        role="status"
+      >
+        <div className="shrink-0">
+          <MumuMascot mood="fokus" size={44} className="mumu-working" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between gap-2 text-xs font-semibold mb-1.5">
+            <span>{msg.loadingLabel}</span>
+            {typeof msg.loadingPct === 'number' && (
+              <span className="font-mono-tabular">{Math.round(msg.loadingPct)}%</span>
+            )}
+          </div>
+          <progress
+            className="w-full h-2"
+            value={typeof msg.loadingPct === 'number' ? msg.loadingPct : undefined}
+            max={100}
+            aria-label="Sedang memproses"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (msg.status === 'error') {
+    return (
+      <div className="mt-4 status-banner danger items-center" role="alert">
+        <div className="shrink-0">
+          <MumuMascot mood="maaf" size={38} />
+        </div>
+        <div className="flex-1 min-w-0">
+          <strong className="block">Belum berhasil diproses</strong>
+          <span>{msg.errorMessage || 'Terjadi kendala saat memproses file.'}</span>
+          {onRetry && (
+            <div className="mt-2">
+              <button
+                type="button"
+                onClick={onRetry}
+                className="btn-secondary !text-xs"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (msg.status === 'expired') {
+    return (
+      <div className="mt-4 status-banner warn items-center">
+        <div className="shrink-0">
+          <MumuMascot mood="ramah" size={38} />
+        </div>
+        <div>
+          <strong className="block">File sudah dihapus</strong>
+          <span>
+            Biar data kamu tetap aman, file sementara otomatis hilang setelah 1
+            menit.
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (msg.status === 'done' && msg.result) {
+    const r = msg.result;
+    return (
+      <div
+        className="mt-4 p-3.5 rounded-[12px] border flex flex-col gap-3"
+        style={{
+          background: 'var(--bg-canvas)',
+          borderColor: 'var(--accent)'
+        }}
+      >
+        <div className="flex items-center gap-3">
+          <div className="shrink-0">
+            <MumuMascot mood="senang" size={44} className="mumu-happy" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold truncate">{r.fileName}</div>
+            <div className="text-xs mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
+              {r.meta}
+            </div>
+          </div>
+        </div>
+
+        <div
+          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-xs font-medium"
+          style={{
+            background: 'var(--warn-bg)',
+            color: 'var(--warn-fg)',
+            border: '1px solid var(--warn-border)'
+          }}
+        >
+          <span>Otomatis terhapus dalam</span>
+          <span
+            className="font-mono-tabular font-semibold"
+            data-ttl-msg={msg.id}
+          >
+            {formatCountdown(r.ttlSeconds)}
+          </span>
+        </div>
+
+        {r.previewImageUrl && (
+          <div className="flex justify-center py-1">
+            <img
+              src={r.previewImageUrl}
+              alt={`Hasil ${r.fileName}`}
+              width={180}
+              height={240}
+              className="max-h-56 w-auto rounded-[8px] border object-contain"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            />
+          </div>
+        )}
+
+        {r.svgPreview && (
+          <div
+            className="flex justify-center py-1"
+            dangerouslySetInnerHTML={{ __html: r.svgPreview }}
+          />
+        )}
+
+        {r.extractedText !== undefined && (
+          <div className="space-y-2">
+            <pre
+              className="text-xs p-3 rounded-[8px] whitespace-pre-wrap max-h-48 overflow-y-auto leading-relaxed"
+              style={{
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)'
+              }}
+            >
+              {r.extractedText || '(Tidak ada tulisan yang terbaca di foto ini)'}
+            </pre>
+            {r.extractedText && (
+              <button
+                type="button"
+                className="btn-secondary !text-xs"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(r.extractedText || '');
+                    setCopied(true);
+                    onAnnounce('Teks berhasil disalin.');
+                    setTimeout(() => setCopied(false), 2000);
+                  } catch {
+                    onAnnounce('Gagal menyalin otomatis, silakan simpan file teks.');
+                  }
+                }}
+              >
+                {copied ? 'Tersalin!' : 'Salin Teks'}
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn-primary flex-1 sm:flex-none"
+            data-download-msg={msg.id}
+            onClick={() => triggerBlobDownload(r.primaryBlob, r.fileName)}
+          >
+            Simpan {r.primaryLabel}
+          </button>
+
+          {r.secondaryBlob && r.secondaryFileName && r.secondaryLabel && (
+            <button
+              type="button"
+              className="btn-secondary"
+              data-download-secondary={msg.id}
+              onClick={() =>
+                triggerBlobDownload(r.secondaryBlob!, r.secondaryFileName!)
+              }
+            >
+              Simpan {r.secondaryLabel}
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn-danger-ghost sm:ml-auto"
+            data-delete-now={msg.id}
+            onClick={() => onDeleteNow(msg.id)}
+          >
+            Hapus sekarang
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}

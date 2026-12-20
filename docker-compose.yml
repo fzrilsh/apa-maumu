@@ -1,0 +1,35 @@
+services:
+  apamaumu-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: apamaumu-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: ${PORT:-8080}
+      TEMP_DIR: /tmp/apamaumu
+      STATIC_DIR: /app/static
+      TZ: Asia/Jakarta
+    mem_limit: 512m
+    memswap_limit: 768m
+    cpus: "0.75"
+    tmpfs:
+      - /tmp/apamaumu:size=100m,uid=1000,gid=1000,mode=0750
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["/app/apamaumu", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # On VPS, attach to the existing Docker network shared with infra-postgres-1 and infra-cloudflared-1:
+    # networks:
+    #   - infra_net
+
+# networks:
+#   infra_net:
+#     external: true
+#     name: infra_default
