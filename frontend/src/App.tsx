@@ -145,9 +145,11 @@ export function App() {
   const [composerReaction, setComposerReaction] =
     useState<MumuReactionOverride | null>(null);
   const [turnstileOpen, setTurnstileOpen] = useState(false);
+  const [isSendingChat, setIsSendingChat] = useState(false);
 
   const turnstileResolverRef = useRef<((token?: string) => void) | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatRequestSeqRef = useRef(0);
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
 
@@ -214,7 +216,7 @@ export function App() {
         chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
       }
     });
-  }, [messages.length]);
+  }, [messages.length, isSendingChat]);
 
   // Cleanup all tracked ObjectURLs and remote files on unload
   useEffect(() => {
@@ -773,6 +775,8 @@ export function App() {
   }, []);
 
   const handleResetSession = useCallback(() => {
+    chatRequestSeqRef.current += 1;
+    setIsSendingChat(false);
     messagesRef.current.forEach((m) => {
       if (m.role === 'tool' && m.result?.remoteJob) {
         void deleteRemoteFile(m.result.remoteJob.deleteUrl).catch(() => {});
@@ -809,6 +813,7 @@ export function App() {
   }, [syncStatus, announce]);
 
   const handleSubmitChat = async (rawText: string) => {
+    if (isSendingChat) return;
     const trimmed = rawText.trim();
     const filesCopy = [...attachedFiles];
     setAttachedFiles([]);
@@ -863,6 +868,10 @@ export function App() {
       return;
     }
 
+    const reqSeq = ++chatRequestSeqRef.current;
+    setIsSendingChat(true);
+    announce('Mumu sedang memproses pesanmu.');
+
     try {
       let res = await sendChat({
         mode: 'route',
@@ -878,6 +887,8 @@ export function App() {
         }
         throw err;
       });
+
+      if (reqSeq !== chatRequestSeqRef.current) return;
 
       updateQuota(res.quota);
 
@@ -898,6 +909,7 @@ export function App() {
         );
       }
     } catch (err) {
+      if (reqSeq !== chatRequestSeqRef.current) return;
       if (err instanceof ApiError) {
         if (err.code === 'AI_GLOBAL_QUOTA_EXHAUSTED') {
           markAiExhausted(err.message, err.retryAfter);
@@ -919,6 +931,10 @@ export function App() {
           : 'Maaf, pesan belum bisa diproses. Kamu bisa langsung ketik / untuk pilih alat.',
         'warn'
       );
+    } finally {
+      if (reqSeq === chatRequestSeqRef.current) {
+        setIsSendingChat(false);
+      }
     }
   };
 
@@ -1228,6 +1244,35 @@ export function App() {
                     }
                   })
                 )}
+                {messages.length > 0 && isSendingChat && (
+                  <div
+                    id="chat-loading-bubble"
+                    className="chat-loading-bubble"
+                    role="status"
+                    aria-live="polite"
+                    aria-busy="true"
+                  >
+                    <div className="shrink-0">
+                      <MumuMascot mood="fokus" size={38} className="mumu-working" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 font-medium text-[0.9375rem] leading-snug">
+                        <span>Mumu lagi mikir sebentar</span>
+                        <span className="chat-loading-dots" aria-hidden="true">
+                          <span />
+                          <span />
+                          <span />
+                        </span>
+                      </div>
+                      <p
+                        className="mt-0.5 text-xs"
+                        style={{ color: 'var(--ink-secondary)' }}
+                      >
+                        Tunggu beberapa detik ya, lagi carikan bantuan yang pas.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1235,6 +1280,7 @@ export function App() {
               status={status}
               lockedToolId={lockedToolId}
               attachedFiles={attachedFiles}
+              isSending={isSendingChat}
               onUnlockTool={() => setLockedToolId(null)}
               onSelectSlashTool={(toolId) => lockAndOpenTool(toolId, true)}
               onPickFiles={(files) => {
