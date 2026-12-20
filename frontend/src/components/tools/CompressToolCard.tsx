@@ -142,11 +142,8 @@ export function CompressToolCard({
         className="pb-3 border-b"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
-        <h2 className="text-base font-semibold">Kecilin Ukuran File</h2>
-        <p
-          className="text-xs mt-0.5 leading-relaxed"
-          style={{ color: 'var(--ink-secondary)' }}
-        >
+        <h2>Kecilin Ukuran File</h2>
+        <p className="tool-card-subtitle">
           Perkecil ukuran foto (JPG/PNG/WebP) atau PDF supaya mudah dikirim dan
           lolos syarat unggah.
         </p>
@@ -201,7 +198,7 @@ export function CompressToolCard({
         </div>
         <button
           type="button"
-          className="btn-secondary !text-xs shrink-0"
+          className="btn-secondary btn-sm shrink-0"
           onClick={() => fileInputRef.current?.click()}
         >
           {file ? 'Ganti File' : 'Pilih File'}

@@ -154,18 +154,15 @@ export function CvToolCard({
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div>
-          <h2 className="text-base font-semibold">Bikin CV Kerja</h2>
-          <p
-            className="text-xs mt-0.5 leading-relaxed"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
+          <h2>Bikin CV Kerja</h2>
+          <p className="tool-card-subtitle">
             Unggah CV lama (PDF, Word, foto, atau teks) atau isi data di bawah,
             nanti dirapikan jadi file Word (.docx) 1 kolom yang mudah diedit ulang (2x sehari, reset jam 15.00 WIB).
           </p>
         </div>
         <button
           type="button"
-          className="btn-secondary !text-xs !px-3 shrink-0"
+          className="btn-secondary btn-sm shrink-0"
           onClick={() => onOpenWorkbench({ type: 'cv', msgId: msg.id })}
         >
           Lihat Hasil
@@ -265,7 +262,7 @@ export function CvToolCard({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              className="btn-secondary !text-xs"
+              className="btn-secondary btn-sm"
               disabled={cvUploadState.extracting || msg.status === 'loading'}
               onClick={() => fileInputRef.current?.click()}
             >
@@ -274,22 +271,28 @@ export function CvToolCard({
             {uploadedFile && (
               <button
                 type="button"
-                className="btn-icon"
+                className="btn-icon-danger"
                 disabled={cvUploadState.extracting || msg.status === 'loading'}
                 onClick={onClearCvFile}
                 aria-label={`Hapus file CV ${uploadedFile.name}`}
-                style={{ color: 'var(--danger-fg)' }}
+                title={`Hapus file CV ${uploadedFile.name}`}
               >
                 <svg
-                  width="18"
-                  height="18"
+                  width="16"
+                  height="16"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                   aria-hidden="true"
                 >
-                  <path d="M18 6 6 18M6 6l12 12" />
+                  <path d="M3 6h18" />
+                  <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                  <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                  <line x1="10" y1="11" x2="10" y2="17" />
+                  <line x1="14" y1="11" x2="14" y2="17" />
                 </svg>
               </button>
             )}
@@ -328,10 +331,7 @@ export function CvToolCard({
 
       <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label
-            htmlFor={`cv-name-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`cv-name-${msg.id}`} className="field-label">
             Nama Lengkap {uploadedFile ? '(opsional jika sudah di CV)' : ''}
           </label>
           <input
@@ -345,10 +345,7 @@ export function CvToolCard({
           />
         </div>
         <div>
-          <label
-            htmlFor={`cv-role-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`cv-role-${msg.id}`} className="field-label">
             Pekerjaan yang Dilamar
           </label>
           <input
@@ -361,10 +358,7 @@ export function CvToolCard({
           />
         </div>
         <div>
-          <label
-            htmlFor={`cv-email-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`cv-email-${msg.id}`} className="field-label">
             Email (opsional)
           </label>
           <input
@@ -377,10 +371,7 @@ export function CvToolCard({
           />
         </div>
         <div>
-          <label
-            htmlFor={`cv-phone-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`cv-phone-${msg.id}`} className="field-label">
             Nomor HP / WhatsApp (opsional)
           </label>
           <input
@@ -393,10 +384,7 @@ export function CvToolCard({
           />
         </div>
         <div>
-          <label
-            htmlFor={`cv-location-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`cv-location-${msg.id}`} className="field-label">
             Kota / Domisili (opsional)
           </label>
           <input
@@ -409,10 +397,7 @@ export function CvToolCard({
           />
         </div>
         <div>
-          <label
-            htmlFor={`cv-linkedin-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`cv-linkedin-${msg.id}`} className="field-label">
             LinkedIn / GitHub (opsional)
           </label>
           <input
@@ -425,10 +410,7 @@ export function CvToolCard({
           />
         </div>
         <div className="sm:col-span-2">
-          <label
-            htmlFor={`cv-exp-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`cv-exp-${msg.id}`} className="field-label">
             Pengalaman &amp; Pendidikan (tulis santai aja)
           </label>
           <textarea
@@ -441,10 +423,7 @@ export function CvToolCard({
           />
         </div>
         <div className="sm:col-span-2">
-          <label
-            htmlFor={`cv-skills-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`cv-skills-${msg.id}`} className="field-label">
             Keahlian Utama
           </label>
           <input
@@ -457,10 +436,7 @@ export function CvToolCard({
           />
         </div>
         <div className="sm:col-span-2">
-          <label
-            htmlFor={`cv-job-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`cv-job-${msg.id}`} className="field-label">
             Info Lowongan Target (opsional)
           </label>
           <input

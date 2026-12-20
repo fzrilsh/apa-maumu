@@ -140,18 +140,15 @@ export function WordToolCard({
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div>
-          <h2 className="text-base font-semibold">Rapikan Dokumen Word</h2>
-          <p
-            className="text-xs mt-0.5 leading-relaxed"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
+          <h2>Rapikan Dokumen Word</h2>
+          <p className="tool-card-subtitle">
             Pilih format yang kamu mau. Isi tulisan, tabel, dan gambarmu tetap
             utuh.
           </p>
         </div>
         <button
           type="button"
-          className="btn-secondary !text-xs !px-3 shrink-0"
+          className="btn-secondary btn-sm shrink-0"
           onClick={() => onOpenWorkbench({ type: 'word', msgId: msg.id, config })}
         >
           Lihat Margin
@@ -184,7 +181,7 @@ export function WordToolCard({
         </div>
         <button
           type="button"
-          className="btn-secondary !text-xs shrink-0"
+          className="btn-secondary btn-sm shrink-0"
           onClick={() => fileInputRef.current?.click()}
         >
           Pilih File
@@ -222,10 +219,7 @@ export function WordToolCard({
 
       {showPasteText && (
         <div className="mb-3">
-          <label
-            htmlFor={`word-raw-${msg.id}`}
-            className="block text-xs font-medium mb-1"
-          >
+          <label htmlFor={`word-raw-${msg.id}`} className="field-label">
             Tempel isi tulisan yang mau dibuat jadi Word rapi
           </label>
           <textarea
@@ -276,10 +270,7 @@ export function WordToolCard({
         >
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div>
-              <label
-                htmlFor={`wm-top-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`wm-top-${msg.id}`} className="field-label">
                 Atas (cm)
               </label>
               <input
@@ -296,10 +287,7 @@ export function WordToolCard({
               />
             </div>
             <div>
-              <label
-                htmlFor={`wm-left-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`wm-left-${msg.id}`} className="field-label">
                 Kiri (cm)
               </label>
               <input
@@ -316,10 +304,7 @@ export function WordToolCard({
               />
             </div>
             <div>
-              <label
-                htmlFor={`wm-bottom-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`wm-bottom-${msg.id}`} className="field-label">
                 Bawah (cm)
               </label>
               <input
@@ -336,10 +321,7 @@ export function WordToolCard({
               />
             </div>
             <div>
-              <label
-                htmlFor={`wm-right-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`wm-right-${msg.id}`} className="field-label">
                 Kanan (cm)
               </label>
               <input
@@ -359,10 +341,7 @@ export function WordToolCard({
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div>
-              <label
-                htmlFor={`wm-paper-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`wm-paper-${msg.id}`} className="field-label">
                 Kertas
               </label>
               <select
@@ -379,10 +358,7 @@ export function WordToolCard({
               </select>
             </div>
             <div>
-              <label
-                htmlFor={`wm-font-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`wm-font-${msg.id}`} className="field-label">
                 Huruf
               </label>
               <select
@@ -397,10 +373,7 @@ export function WordToolCard({
               </select>
             </div>
             <div>
-              <label
-                htmlFor={`wm-size-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`wm-size-${msg.id}`} className="field-label">
                 Ukuran (pt)
               </label>
               <input
@@ -419,10 +392,7 @@ export function WordToolCard({
               />
             </div>
             <div>
-              <label
-                htmlFor={`wm-spacing-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`wm-spacing-${msg.id}`} className="field-label">
                 Spasi &amp; Rata
               </label>
               <select

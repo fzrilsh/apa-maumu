@@ -67,11 +67,18 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
       <div className="p-5 flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 id="quota-dialog-title" className="text-lg font-bold">
+            <h2
+              id="quota-dialog-title"
+              className="text-lg font-bold tracking-tight"
+            >
               Kuota CV &amp; Privasi
             </h2>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--ink-secondary)' }}>
-              Kuota Bikin CV penuh lagi setiap jam 15.00 WIB. Alat lain bebas dipakai tanpa batas harian.
+            <p
+              className="text-[0.8125rem] mt-0.5 leading-relaxed"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              Kuota Bikin CV penuh lagi setiap jam 15.00 WIB. Alat lain bebas
+              dipakai tanpa batas harian.
             </p>
           </div>
           <button

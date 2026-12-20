@@ -711,39 +711,75 @@ export function PdfEditorModal({
               background: 'var(--bg-surface)'
             }}
           >
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h2 id="pdf-editor-title" className="text-sm sm:text-base font-bold truncate">
-                Edit Halaman {pageIndex + 1} dari {totalPages}: {page.name}
+                Edit Hal. {pageIndex + 1}/{totalPages}
+                <span
+                  className="hidden sm:inline font-normal"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  {' '}
+                  ({page.name})
+                </span>
               </h2>
-              <p className="text-xs truncate" style={{ color: 'var(--ink-secondary)' }}>
+              <p className="hidden sm:block text-xs truncate" style={{ color: 'var(--ink-secondary)' }}>
                 Pilih alat di bawah, lalu ketuk atau seret di atas halaman.
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                className="btn-secondary !text-xs"
+                className="btn-icon"
                 disabled={annotations.length === 0}
                 onClick={() => {
                   setAnnotations((prev) => prev.slice(0, -1));
                   setSelectedId(null);
                 }}
+                aria-label="Urungkan"
+                title="Urungkan"
               >
-                Urungkan
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M9 14 4 9l5-5" />
+                  <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+                </svg>
               </button>
               <button
                 type="button"
-                className="btn-secondary !text-xs"
+                className="btn-icon"
                 onClick={onClose}
+                aria-label="Batal"
+                title="Batal"
               >
-                Batal
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
               </button>
               <button
                 type="button"
-                className="btn-primary !text-xs"
+                className="btn-primary btn-sm whitespace-nowrap"
                 onClick={handleSaveAndClose}
               >
-                Simpan Editan ({annotations.length})
+                Simpan ({annotations.length})
               </button>
             </div>
           </div>
@@ -1122,34 +1158,34 @@ export function PdfEditorModal({
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          className="btn-secondary !text-xs"
+                          className="btn-secondary btn-sm"
                           onClick={clearSigPad}
                         >
                           Ulangi
                         </button>
                         <button
                           type="button"
-                          className="btn-secondary !text-xs"
+                          className="btn-secondary btn-sm"
                           onClick={() => sigUploadInputRef.current?.click()}
                         >
-                          Unggah Gambar
+                          Unggah
                         </button>
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex gap-1.5">
                         <button
                           type="button"
-                          className="btn-secondary !text-xs"
+                          className="btn-secondary btn-sm"
                           onClick={() => setSigPadOpen(false)}
                         >
                           Batal
                         </button>
                         <button
                           type="button"
-                          className="btn-primary !text-xs"
+                          className="btn-primary btn-sm"
                           disabled={!sigHasStroke}
                           onClick={applySignature}
                         >
-                          Tempel ke Halaman
+                          Tempel
                         </button>
                       </div>
                     </div>
@@ -1195,15 +1231,33 @@ export function PdfEditorModal({
                     </button>
                     <button
                       type="button"
-                      className="btn-danger-ghost !min-h-[44px] !text-xs"
+                      className="btn-icon-danger"
                       onClick={() => {
                         setAnnotations((prev) =>
                           prev.filter((a) => a.id !== selectedAnn.id)
                         );
                         setSelectedId(null);
                       }}
+                      aria-label="Hapus elemen"
+                      title="Hapus elemen"
                     >
-                      Hapus
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M3 6h18" />
+                        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                        <line x1="10" y1="11" x2="10" y2="17" />
+                        <line x1="14" y1="11" x2="14" y2="17" />
+                      </svg>
                     </button>
                   </div>
                 </div>
@@ -1214,7 +1268,7 @@ export function PdfEditorModal({
                     <>
                       <button
                         type="button"
-                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs font-semibold"
+                        className="btn-secondary btn-sm font-semibold"
                         onClick={() => stepSelectedFontSize(-2)}
                         aria-label="Perkecil huruf"
                       >
@@ -1225,7 +1279,7 @@ export function PdfEditorModal({
                       </span>
                       <button
                         type="button"
-                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs font-semibold"
+                        className="btn-secondary btn-sm font-semibold"
                         onClick={() => stepSelectedFontSize(2)}
                         aria-label="Perbesar huruf"
                       >
@@ -1251,10 +1305,25 @@ export function PdfEditorModal({
                       </button>
                       <button
                         type="button"
-                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs"
+                        className="btn-secondary btn-sm"
                         onClick={() => setEditingTextId(selectedAnn.id)}
+                        aria-label="Ubah teks"
                       >
-                        Ubah Teks
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M12 20h9" />
+                          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                        </svg>
+                        <span>Edit</span>
                       </button>
                     </>
                   )}
@@ -1271,7 +1340,7 @@ export function PdfEditorModal({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        className="btn-secondary !min-h-[44px] !min-w-[44px] !px-2.5 !text-xs font-bold"
+                        className="btn-secondary btn-sm !min-w-[44px] font-bold"
                         onClick={() => scaleSelectedBox(0.85)}
                         aria-label="Perkecil ukuran elemen"
                       >
@@ -1280,7 +1349,7 @@ export function PdfEditorModal({
                       <span className="text-xs font-medium px-1">Ukuran</span>
                       <button
                         type="button"
-                        className="btn-secondary !min-h-[44px] !min-w-[44px] !px-2.5 !text-xs font-bold"
+                        className="btn-secondary btn-sm !min-w-[44px] font-bold"
                         onClick={() => scaleSelectedBox(1.15)}
                         aria-label="Perbesar ukuran elemen"
                       >
@@ -1296,17 +1365,31 @@ export function PdfEditorModal({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs"
+                        className="btn-secondary btn-sm"
                         onClick={() => stepSelectedStroke(-1)}
                         aria-label="Tipiskan garis"
+                        title="Tipiskan garis"
                       >
-                        Garis -
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        >
+                          <line x1="4" y1="12" x2="20" y2="12" />
+                        </svg>
+                        <span>-</span>
                       </button>
                       <button
                         type="button"
-                        className="btn-secondary !min-h-[44px] !px-2.5 !text-xs"
+                        className="btn-secondary btn-sm !min-w-[44px]"
                         onClick={() => stepSelectedStroke(1)}
                         aria-label="Tebalkan garis"
+                        title="Tebalkan garis"
                       >
                         +
                       </button>

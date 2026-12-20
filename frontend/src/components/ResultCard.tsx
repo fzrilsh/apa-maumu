@@ -67,7 +67,7 @@ export function ResultCard({
               <button
                 type="button"
                 onClick={onRetry}
-                className="btn-secondary !text-xs"
+                className="btn-secondary btn-sm"
               >
                 Coba Lagi
               </button>
@@ -168,7 +168,7 @@ export function ResultCard({
             {r.extractedText && (
               <button
                 type="button"
-                className="btn-secondary !text-xs"
+                className="btn-secondary btn-sm"
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(r.extractedText || '');
@@ -211,11 +211,29 @@ export function ResultCard({
 
           <button
             type="button"
-            className="btn-danger-ghost sm:ml-auto"
+            className="btn-icon-danger shrink-0 sm:ml-auto"
             data-delete-now={msg.id}
             onClick={() => onDeleteNow(msg.id)}
+            aria-label="Hapus file sekarang"
+            title="Hapus file sekarang"
           >
-            Hapus sekarang
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 6h18" />
+              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+              <line x1="10" y1="11" x2="10" y2="17" />
+              <line x1="14" y1="11" x2="14" y2="17" />
+            </svg>
           </button>
         </div>
       </div>

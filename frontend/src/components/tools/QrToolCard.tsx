@@ -148,11 +148,8 @@ export function QrToolCard({
         className="pb-3 border-b"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
-        <h2 className="text-base font-semibold">Bikin QR Code</h2>
-        <p
-          className="text-xs mt-0.5 leading-relaxed"
-          style={{ color: 'var(--ink-secondary)' }}
-        >
+        <h2>Bikin QR Code</h2>
+        <p className="tool-card-subtitle">
           Tempel tautan, teks, WhatsApp, atau WiFi jadi gambar QR siap pindai.
         </p>
       </div>
@@ -181,10 +178,7 @@ export function QrToolCard({
 
         {(mode === 'url' || mode === 'text') && (
           <div>
-            <label
-              htmlFor={`qr-content-${msg.id}`}
-              className="block text-xs font-medium mb-1"
-            >
+            <label htmlFor={`qr-content-${msg.id}`} className="field-label">
               {mode === 'url' ? 'Alamat Tautan (URL)' : 'Isi Teks'}
             </label>
             <input
@@ -203,10 +197,7 @@ export function QrToolCard({
         {mode === 'whatsapp' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label
-                htmlFor={`qr-wa-phone-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`qr-wa-phone-${msg.id}`} className="field-label">
                 Nomor WhatsApp
               </label>
               <input
@@ -219,10 +210,7 @@ export function QrToolCard({
               />
             </div>
             <div>
-              <label
-                htmlFor={`qr-wa-msg-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`qr-wa-msg-${msg.id}`} className="field-label">
                 Pesan Otomatis (opsional)
               </label>
               <input
@@ -240,10 +228,7 @@ export function QrToolCard({
         {mode === 'wifi' && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
-              <label
-                htmlFor={`qr-wifi-ssid-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`qr-wifi-ssid-${msg.id}`} className="field-label">
                 Nama WiFi
               </label>
               <input
@@ -256,10 +241,7 @@ export function QrToolCard({
               />
             </div>
             <div>
-              <label
-                htmlFor={`qr-wifi-pass-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`qr-wifi-pass-${msg.id}`} className="field-label">
                 Kata Sandi WiFi
               </label>
               <input
@@ -273,10 +255,7 @@ export function QrToolCard({
               />
             </div>
             <div>
-              <label
-                htmlFor={`qr-wifi-enc-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
+              <label htmlFor={`qr-wifi-enc-${msg.id}`} className="field-label">
                 Keamanan
               </label>
               <select

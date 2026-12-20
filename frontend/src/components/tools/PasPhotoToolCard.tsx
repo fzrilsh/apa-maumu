@@ -131,18 +131,15 @@ export function PasPhotoToolCard({
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div>
-          <h2 className="text-base font-semibold">Pas Foto 3x4 &amp; 4x6</h2>
-          <p
-            className="text-xs mt-0.5 leading-relaxed"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
+          <h2>Pas Foto 3x4 &amp; 4x6</h2>
+          <p className="tool-card-subtitle">
             Ganti latar jadi merah atau biru dan potong pas sesuai ukuran cetak
             resmi. Foto diproses langsung di perangkatmu.
           </p>
         </div>
         <button
           type="button"
-          className="btn-secondary !text-xs !px-3 shrink-0"
+          className="btn-secondary btn-sm shrink-0"
           onClick={() => onOpenWorkbench({ type: 'pas-photo', msgId: msg.id })}
         >
           Perbesar
@@ -192,9 +189,7 @@ export function PasPhotoToolCard({
 
         <div className="space-y-3">
           <div>
-            <span className="block text-xs font-medium mb-1.5">
-              1. Pilih Ukuran
-            </span>
+            <span className="field-label">1. Pilih Ukuran</span>
             <div className="flex gap-2">
               {(['3x4', '4x6'] as const).map((ratio) => (
                 <button
@@ -211,9 +206,7 @@ export function PasPhotoToolCard({
           </div>
 
           <div>
-            <span className="block text-xs font-medium mb-1.5">
-              2. Pilih Warna Latar
-            </span>
+            <span className="field-label">2. Pilih Warna Latar</span>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -270,7 +263,7 @@ export function PasPhotoToolCard({
           <div className="flex flex-wrap gap-2 pt-1">
             <button
               type="button"
-              className="btn-secondary !text-xs"
+              className="btn-secondary btn-sm"
               onClick={() => fileInputRef.current?.click()}
             >
               {photoState.file ? 'Ganti Foto' : 'Pilih Foto'}

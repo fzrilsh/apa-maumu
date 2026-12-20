@@ -13,7 +13,7 @@ interface WorkbenchPanelProps {
   cvInput: CvInputPayload;
   activeMsg?: ToolCardMessage;
   photoState: PasPhotoState;
-  onMovePdfPage: (pageId: string, direction: 'up' | 'down') => void;
+  onMovePdfPage?: (pageId: string, direction: 'up' | 'down') => void;
   onReorderPdfIndex: (pageId: string, targetIndex: number) => void;
   onRotatePdfPage?: (pageId: string) => void;
   onDuplicatePdfPage?: (pageId: string) => void;
@@ -29,7 +29,6 @@ export function WorkbenchPanel({
   cvInput,
   activeMsg,
   photoState,
-  onMovePdfPage,
   onReorderPdfIndex,
   onRotatePdfPage,
   onDuplicatePdfPage,
@@ -151,7 +150,6 @@ export function WorkbenchPanel({
           </p>
           <PdfReorderList
             pages={pdfPages}
-            onMove={onMovePdfPage}
             onReorderToIndex={onReorderPdfIndex}
             onRotate={onRotatePdfPage}
             onDuplicate={onDuplicatePdfPage}

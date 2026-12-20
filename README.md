@@ -67,7 +67,7 @@
 
 | Command | Tool Name | Capabilities | Execution Engine |
 | --- | --- | --- | --- |
-| `/pdf` | Olah & Edit PDF | Merge photos, PDFs, plain text, blank pages, and Office files (`.docx`, `.pptx`, `.xlsx`); reorder, rotate, duplicate, extract page ranges, add page numbers, and annotate with text, signature, highlight, draw, shapes, whiteout, redact, or images. | Browser (`pdf-lib`, `pdfjs-dist`) + Server LibreOffice worker for Office files |
+| `/pdf` | Olah & Edit PDF | Merge photos, PDFs, blank pages, and Office files (`.docx`, `.pptx`, `.xlsx`); reorder, rotate, duplicate, extract page ranges, and annotate with text, signature, highlight, draw, shapes, whiteout, redact, or images. | Browser (`pdf-lib`, `pdfjs-dist`) + Server LibreOffice worker for Office files |
 | `/word` | Rapikan Word | Reformat `.docx` documents (or plain text) with presets: Skripsi `4-4-3-3`, Makalah `3-3-3-3`, Surat Resmi F4/A4, Jurnal APA/IEEE, or Custom margins while preserving text, tables, and images. | Browser OpenXML (`jszip`, `docx`) |
 | `/cv` | Bikin CV Kerja | Evaluate, curate, and rewrite CVs using Harvard + Google XYZ/STAR rules (filtering personal fluff, never fabricating metrics) into editable 1-column `.docx` files with Mumu review notes. | Gemini API proxy + Browser (`docx`, `pdfjs-dist`, `jszip`) |
 | `/compress` | Kecilin File | Compress JPG/PNG/WebP images in the browser or compress PDFs on the server across three quality profiles (`ringan`, `seimbang`, `maksimal`). | Browser Canvas (images) + Server Ghostscript worker (PDF) |

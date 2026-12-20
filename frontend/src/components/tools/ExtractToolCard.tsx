@@ -119,11 +119,8 @@ export function ExtractToolCard({
         className="pb-3 border-b"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
-        <h2 className="text-base font-semibold">Salin Teks dari Foto</h2>
-        <p
-          className="text-xs mt-0.5 leading-relaxed"
-          style={{ color: 'var(--ink-secondary)' }}
-        >
+        <h2>Salin Teks dari Foto</h2>
+        <p className="tool-card-subtitle">
           Ambil tulisan dari foto catatan, dokumen, struk, atau PDF supaya
           tinggal salin.
         </p>
@@ -178,7 +175,7 @@ export function ExtractToolCard({
         </div>
         <button
           type="button"
-          className="btn-secondary !text-xs shrink-0"
+          className="btn-secondary btn-sm shrink-0"
           onClick={() => fileInputRef.current?.click()}
         >
           {file ? 'Ganti Foto' : 'Pilih Foto'}

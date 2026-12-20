@@ -1,16 +1,11 @@
 import { useRef, useState } from 'react';
-import type {
-  PdfAnnotation,
-  PdfPageItem,
-  PdfPageNumberPosition
-} from '../../types/tools';
+import type { PdfAnnotation, PdfPageItem } from '../../types/tools';
 import type { ToolCardMessage, WorkbenchPayload } from '../../types/app';
 import { ApiError, authorizeQuota } from '../../lib/api';
 import { formatBytesCompact } from '../../lib/toolRegistry';
 import {
   buildMergedPdf,
   createBlankPdfPage,
-  createTextPdfPage,
   importPdfPages
 } from '../../tools';
 import { PdfReorderList } from './PdfReorderList';
@@ -20,7 +15,7 @@ import { ResultCard } from '../ResultCard';
 interface PdfToolCardProps {
   msg: ToolCardMessage;
   pages: PdfPageItem[];
-  onMovePage: (pageId: string, direction: 'up' | 'down') => void;
+  onMovePage?: (pageId: string, direction: 'up' | 'down') => void;
   onReorderToIndex: (pageId: string, targetIndex: number) => void;
   onRotatePage: (pageId: string) => void;
   onDuplicatePage: (pageId: string) => void;
@@ -75,7 +70,6 @@ function parsePageRange(input: string, maxPages: number): number[] {
 export function PdfToolCard({
   msg,
   pages,
-  onMovePage,
   onReorderToIndex,
   onRotatePage,
   onDuplicatePage,
@@ -93,17 +87,10 @@ export function PdfToolCard({
 }: PdfToolCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importing, setImporting] = useState(false);
-  const [showTextAdder, setShowTextAdder] = useState(false);
-  const [textDraft, setTextDraft] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
 
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [outputName, setOutputName] = useState('');
-  const [pageNumbers, setPageNumbers] =
-    useState<PdfPageNumberPosition>('none');
-  const [pageNumberFormat, setPageNumberFormat] = useState<'simple' | 'of-total'>(
-    'of-total'
-  );
   const [subsetRange, setSubsetRange] = useState('');
   const [showOptions, setShowOptions] = useState(false);
 
@@ -143,26 +130,6 @@ export function PdfToolCard({
         err instanceof Error
           ? err.message
           : 'Gagal membaca file yang dipilih. Pastikan formatnya foto, PDF, Word, Excel, atau PowerPoint.'
-      );
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const handleAddTextPage = async () => {
-    const clean = textDraft.trim();
-    if (!clean) return;
-    setImporting(true);
-    setImportError(null);
-    try {
-      const page = await createTextPdfPage(clean, 'Catatan Teks');
-      onAppendPages([page]);
-      setTextDraft('');
-      setShowTextAdder(false);
-      onAnnounce('Halaman teks berhasil ditambahkan.');
-    } catch (err) {
-      setImportError(
-        err instanceof Error ? err.message : 'Gagal membuat halaman teks.'
       );
     } finally {
       setImporting(false);
@@ -231,9 +198,7 @@ export function PdfToolCard({
         : `${rawOut}.pdf`;
 
       const built = await buildMergedPdf(selectedPages, {
-        outputName: finalName,
-        pageNumbers,
-        pageNumberFormat
+        outputName: finalName
       });
 
       onUpdateMessage(msg.id, (prev) => ({
@@ -268,32 +233,18 @@ export function PdfToolCard({
   return (
     <article className="tool-card" data-msg-card={msg.id}>
       <div
-        className="flex items-start justify-between gap-2 pb-3 border-b"
+        className="pb-3 border-b"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
-        <div>
-          <h2 className="text-base font-semibold">Olah &amp; Edit PDF</h2>
-          <p
-            className="text-xs mt-0.5 leading-relaxed"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
-            Gabung, urutkan, putar, ambil halaman, tanda tangan, atau edit isi
-            PDF langsung di sini.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn-secondary !text-xs !px-3 shrink-0"
-          onClick={() => onOpenWorkbench({ type: 'pdf', msgId: msg.id })}
-        >
-          Layar Penuh
-        </button>
+        <h2>Olah &amp; Edit PDF</h2>
+        <p className="tool-card-subtitle">
+          Gabung, urutkan, putar, ambil halaman, tanda tangan, atau edit isi PDF.
+        </p>
       </div>
 
       <div className="mt-3">
         <PdfReorderList
           pages={pages}
-          onMove={onMovePage}
           onReorderToIndex={onReorderToIndex}
           onRotate={onRotatePage}
           onEdit={(pageId) => setEditingPageId(pageId)}
@@ -323,137 +274,43 @@ export function PdfToolCard({
         </p>
       )}
 
-      {showTextAdder && (
+      {showOptions && (
         <div
-          className="mt-3 p-3 rounded-[10px] border space-y-2"
+          className="mt-3 p-3 rounded-[10px] border grid grid-cols-1 sm:grid-cols-2 gap-3"
           style={{
             background: 'var(--bg-canvas)',
             borderColor: 'var(--border-subtle)'
           }}
         >
-          <label htmlFor={`pdf-text-${msg.id}`} className="block text-xs font-medium">
-            Tulis atau tempel teks untuk dijadikan halaman PDF
-          </label>
-          <textarea
-            id={`pdf-text-${msg.id}`}
-            rows={4}
-            value={textDraft}
-            onChange={(e) => setTextDraft(e.target.value)}
-            placeholder="Ketik catatan atau tempel tulisan di sini..."
-            className="field-input !min-h-[92px] py-2"
-          />
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn-secondary !text-xs"
-              onClick={() => setShowTextAdder(false)}
-            >
-              Batal
-            </button>
-            <button
-              type="button"
-              className="btn-primary !text-xs"
-              disabled={!textDraft.trim() || importing}
-              onClick={handleAddTextPage}
-            >
-              Tambahkan Halaman
-            </button>
+          <div>
+            <label htmlFor={`pdf-range-${msg.id}`} className="field-label">
+              Ambil Halaman (opsional)
+            </label>
+            <input
+              id={`pdf-range-${msg.id}`}
+              type="text"
+              value={subsetRange}
+              onChange={(e) => setSubsetRange(e.target.value)}
+              placeholder="Semua (mis. 1-3, 5)"
+              className="field-input font-mono-tabular"
+            />
+          </div>
+
+          <div>
+            <label htmlFor={`pdf-outname-${msg.id}`} className="field-label">
+              Nama File Hasil (opsional)
+            </label>
+            <input
+              id={`pdf-outname-${msg.id}`}
+              type="text"
+              value={outputName}
+              onChange={(e) => setOutputName(e.target.value)}
+              placeholder="hasil-dokumen.pdf"
+              className="field-input"
+            />
           </div>
         </div>
       )}
-
-      {/* Additional studio options (split/extract range, page numbering, custom filename) */}
-      <div className="mt-3">
-        <button
-          type="button"
-          className="text-xs font-medium underline py-1 min-h-[44px]"
-          style={{ color: 'var(--accent)' }}
-          aria-expanded={showOptions}
-          onClick={() => setShowOptions((v) => !v)}
-        >
-          {showOptions
-            ? 'Sembunyikan pilihan halaman & nomor'
-            : 'Atur nomor halaman, ambil sebagian halaman, atau nama file'}
-        </button>
-
-        {showOptions && (
-          <div
-            className="mt-1 p-3 rounded-[10px] border grid grid-cols-1 sm:grid-cols-3 gap-2.5"
-            style={{
-              background: 'var(--bg-canvas)',
-              borderColor: 'var(--border-subtle)'
-            }}
-          >
-            <div>
-              <label
-                htmlFor={`pdf-range-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
-                Ambil Halaman (opsional)
-              </label>
-              <input
-                id={`pdf-range-${msg.id}`}
-                type="text"
-                value={subsetRange}
-                onChange={(e) => setSubsetRange(e.target.value)}
-                placeholder="Semua (mis. 1-3, 5)"
-                className="field-input font-mono-tabular"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor={`pdf-num-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
-                Nomor Halaman
-              </label>
-              <select
-                id={`pdf-num-${msg.id}`}
-                value={
-                  pageNumbers === 'none'
-                    ? 'none'
-                    : `${pageNumbers}|${pageNumberFormat}`
-                }
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === 'none') {
-                    setPageNumbers('none');
-                  } else {
-                    const [pos, fmt] = val.split('|');
-                    setPageNumbers(pos as PdfPageNumberPosition);
-                    setPageNumberFormat(fmt as 'simple' | 'of-total');
-                  }
-                }}
-                className="field-input"
-              >
-                <option value="none">Tanpa nomor</option>
-                <option value="bottom-center|of-total">Tengah bawah (1 / 5)</option>
-                <option value="bottom-center|simple">Tengah bawah (1)</option>
-                <option value="bottom-right|of-total">Kanan bawah (1 / 5)</option>
-                <option value="bottom-right|simple">Kanan bawah (1)</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor={`pdf-outname-${msg.id}`}
-                className="block text-xs font-medium mb-1"
-              >
-                Nama File Hasil (opsional)
-              </label>
-              <input
-                id={`pdf-outname-${msg.id}`}
-                type="text"
-                value={outputName}
-                onChange={(e) => setOutputName(e.target.value)}
-                placeholder="hasil-dokumen.pdf"
-                className="field-input"
-              />
-            </div>
-          </div>
-        )}
-      </div>
 
       <input
         ref={fileInputRef}
@@ -469,41 +326,95 @@ export function PdfToolCard({
         }}
       />
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center">
           <button
             type="button"
-            className="btn-secondary !text-xs whitespace-nowrap"
+            className="btn-secondary btn-sm whitespace-nowrap"
             disabled={importing || msg.status === 'loading'}
             onClick={() => fileInputRef.current?.click()}
           >
-            {importing ? 'Memuat file...' : `+ Tambah File (${pages.length})`}
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <path d="M14 2v6h6" />
+              <path d="M12 12v6M9 15h6" />
+            </svg>
+            <span>{importing ? 'Memuat...' : `+ File (${pages.length})`}</span>
           </button>
           <button
             type="button"
-            className="btn-secondary !text-xs whitespace-nowrap"
-            disabled={importing || msg.status === 'loading'}
-            onClick={() => setShowTextAdder((v) => !v)}
-          >
-            + Tulis Teks
-          </button>
-          <button
-            type="button"
-            className="btn-secondary !text-xs whitespace-nowrap"
+            className="btn-secondary btn-sm whitespace-nowrap"
             disabled={importing || msg.status === 'loading'}
             onClick={handleAddBlankPage}
           >
-            + Halaman Kosong
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="4" y="3" width="16" height="18" rx="2" />
+              <path d="M12 9v6M9 12h6" />
+            </svg>
+            <span>+ Kosong</span>
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm whitespace-nowrap"
+            aria-expanded={showOptions}
+            aria-pressed={showOptions}
+            aria-label="Atur pilihan halaman dan nama file"
+            onClick={() => setShowOptions((v) => !v)}
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <line x1="4" y1="21" x2="4" y2="14" />
+              <line x1="4" y1="10" x2="4" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12" y2="3" />
+              <line x1="20" y1="21" x2="20" y2="16" />
+              <line x1="20" y1="12" x2="20" y2="3" />
+              <line x1="1" y1="14" x2="7" y2="14" />
+              <line x1="9" y1="8" x2="15" y2="8" />
+              <line x1="17" y1="16" x2="23" y2="16" />
+            </svg>
+            <span>Opsi</span>
           </button>
         </div>
 
         <button
           type="button"
-          className="btn-primary flex-1 sm:flex-none whitespace-nowrap !text-sm"
+          className="btn-primary w-full sm:w-auto sm:ml-auto whitespace-nowrap"
           disabled={pages.length === 0 || importing || msg.status === 'loading'}
           onClick={handleBuildPdf}
         >
-          Simpan Jadi PDF ({formatBytesCompact(totalBytes)})
+          {pages.length > 0
+            ? `Simpan PDF (${formatBytesCompact(totalBytes)})`
+            : 'Simpan PDF'}
         </button>
       </div>
 
