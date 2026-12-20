@@ -20,7 +20,7 @@ services:
     expose:
       - "8080"
     healthcheck:
-      test: ["/app/apamaumu", "-healthcheck"]
+      test: ["CMD", "/app/apamaumu", "-healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3
