@@ -1007,7 +1007,7 @@ async function applyAnnotationsToPage(
           ann.fontWeight,
           ann.fontStyle
         );
-        const fontSize = Math.max(6, Math.min(72, ann.fontSizePt ?? 12));
+        const fontSize = Math.max(1, Math.min(72, ann.fontSizePt ?? 12));
         const lineHeight = fontSize * 1.3;
         const textColor = parseHexColor(ann.color, { r: 0.08, g: 0.08, b: 0.08 });
         let cursorY = pageH - ny * pageH - fontSize;

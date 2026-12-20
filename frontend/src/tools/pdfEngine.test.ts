@@ -323,4 +323,31 @@ describe('pdfEngine studio capabilities', () => {
     // Raw 32x16 landscape JPEG with EXIF 1 stays landscape (width > height)
     expect(outDoc.getPage(2).getWidth()).toBeGreaterThan(outDoc.getPage(2).getHeight());
   });
+
+  it('renders 1 pt minimum text annotations cleanly in buildMergedPdf', async () => {
+    const page: PdfPageItem = {
+      ...createBlankPdfPage(),
+      annotations: [
+        {
+          id: 'tiny-1pt',
+          type: 'text',
+          x: 0.1,
+          y: 0.2,
+          width: 0.4,
+          height: 0.05,
+          text: 'Catatan mikro 1pt',
+          fontSizePt: 1,
+          color: '#1C1B18'
+        }
+      ]
+    };
+
+    const built = await buildMergedPdf([page], 'uji-1pt');
+    expect(built.pageCount).toBe(1);
+
+    const outBytes = new Uint8Array(await built.blob.arrayBuffer());
+    expect(new TextDecoder().decode(outBytes.slice(0, 5))).toBe('%PDF-');
+    const texts = await extractAllPdfText(outBytes);
+    expect(texts[0]).toContain('Catatan mikro 1pt');
+  });
 });

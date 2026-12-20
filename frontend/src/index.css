@@ -734,6 +734,14 @@ dialog.pdf-editor-dialog[open] {
   }
 }
 
+@media (max-width: 679px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 /* Drag handle */
 .drag-handle {
   touch-action: none;

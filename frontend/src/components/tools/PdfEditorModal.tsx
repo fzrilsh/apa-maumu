@@ -214,7 +214,10 @@ export function PdfEditorModal({
     setAnnotations((prev) =>
       prev.map((a) => {
         if (a.id !== selectedId || a.type !== 'text') return a;
-        const nextPt = Math.min(64, Math.max(8, (a.fontSizePt || 14) + delta));
+        const cur = a.fontSizePt || 14;
+        const step =
+          delta < 0 ? (cur <= 12 ? -1 : -2) : cur < 12 ? 1 : 2;
+        const nextPt = Math.min(72, Math.max(1, cur + step));
         setFontSizePt(nextPt);
         return { ...a, fontSizePt: nextPt };
       })
@@ -850,14 +853,21 @@ export function PdfEditorModal({
                   id="editor-font-size"
                   value={fontSizePt}
                   onChange={(e) => applyFontSizeChange(Number(e.target.value))}
-                  className="field-input !w-auto !min-h-[44px] !py-1 !px-2 text-xs"
+                  className="field-input !w-auto !min-h-[44px] !py-1 !px-2.5 sm:!text-xs"
                   aria-label="Ukuran huruf teks"
                 >
-                  {[8, 10, 12, 14, 16, 18, 22, 28, 36, 48].map((pt) => (
-                    <option key={pt} value={pt}>
-                      {pt} pt
-                    </option>
-                  ))}
+                  {Array.from(
+                    new Set([
+                      1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 22, 28, 36, 48, 64, 72,
+                      fontSizePt
+                    ])
+                  )
+                    .sort((a, b) => a - b)
+                    .map((pt) => (
+                      <option key={pt} value={pt}>
+                        {pt} pt
+                      </option>
+                    ))}
                 </select>
 
                 <label htmlFor="editor-stroke-width" className="visually-hidden">
@@ -867,7 +877,7 @@ export function PdfEditorModal({
                   id="editor-stroke-width"
                   value={strokeWidth}
                   onChange={(e) => applyStrokeWidthChange(Number(e.target.value))}
-                  className="field-input !w-auto !min-h-[44px] !py-1 !px-2 text-xs"
+                  className="field-input !w-auto !min-h-[44px] !py-1 !px-2.5 sm:!text-xs"
                   aria-label="Ketebalan garis"
                 >
                   <option value={1.5}>Garis Tipis</option>
@@ -1025,7 +1035,7 @@ export function PdfEditorModal({
                 {/* Interactive bounding boxes & text / image overlays */}
                 {annotations.map((ann) => {
                   const isSelected = selectedId === ann.id;
-                  const scaledFontPx = Math.max(9, (ann.fontSizePt || 14) * textScale);
+                  const scaledFontPx = Math.max(1, (ann.fontSizePt || 14) * textScale);
                   return (
                     <div
                       key={ann.id}
@@ -1041,43 +1051,20 @@ export function PdfEditorModal({
                         cursor: mode === 'select' ? 'move' : 'inherit'
                       }}
                     >
-                      {ann.type === 'text' &&
-                        (editingTextId === ann.id ? (
-                          <textarea
-                            autoFocus
-                            value={ann.text || ''}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setAnnotations((prev) =>
-                                prev.map((a) =>
-                                  a.id === ann.id ? { ...a, text: val } : a
-                                )
-                              );
-                            }}
-                            onBlur={() => setEditingTextId(null)}
-                            className="w-full h-full p-1 bg-white/90 border border-[var(--accent)] rounded text-black resize-none"
-                            style={{
-                              fontSize: `${scaledFontPx}px`,
-                              color: ann.color || '#1C1B18',
-                              fontWeight: ann.fontWeight || 'normal',
-                              fontStyle: ann.fontStyle || 'normal'
-                            }}
-                            aria-label="Edit teks anotasi"
-                          />
-                        ) : (
-                          <div
-                            onDoubleClick={() => setEditingTextId(ann.id)}
-                            className="w-full h-full leading-tight whitespace-pre-wrap break-words"
-                            style={{
-                              fontSize: `${scaledFontPx}px`,
-                              color: ann.color || '#1C1B18',
-                              fontWeight: ann.fontWeight || 'normal',
-                              fontStyle: ann.fontStyle || 'normal'
-                            }}
-                          >
-                            {ann.text}
-                          </div>
-                        ))}
+                      {ann.type === 'text' && (
+                        <div
+                          onDoubleClick={() => setEditingTextId(ann.id)}
+                          className="w-full h-full leading-tight whitespace-pre-wrap break-words"
+                          style={{
+                            fontSize: `${scaledFontPx}px`,
+                            color: ann.color || '#1C1B18',
+                            fontWeight: ann.fontWeight || 'normal',
+                            fontStyle: ann.fontStyle || 'normal'
+                          }}
+                        >
+                          {ann.text}
+                        </div>
+                      )}
 
                       {(ann.type === 'signature' || ann.type === 'image') &&
                         ann.imageDataUrl && (
@@ -1264,6 +1251,34 @@ export function PdfEditorModal({
 
                 {/* Control row: type-specific size/style/color steppers */}
                 <div className="flex flex-wrap items-center gap-1.5 w-full">
+                  {selectedAnn.type === 'text' &&
+                    editingTextId === selectedAnn.id && (
+                      <div className="flex items-start gap-2 w-full mb-1">
+                        <textarea
+                          id="pdf-editor-text-input"
+                          rows={2}
+                          autoFocus
+                          value={selectedAnn.text || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAnnotations((prev) =>
+                              prev.map((a) =>
+                                a.id === selectedAnn.id ? { ...a, text: val } : a
+                              )
+                            );
+                          }}
+                          className="field-input !min-h-[44px] py-2 flex-1"
+                          aria-label="Edit teks anotasi"
+                        />
+                        <button
+                          type="button"
+                          className="btn-primary btn-sm shrink-0"
+                          onClick={() => setEditingTextId(null)}
+                        >
+                          Selesai
+                        </button>
+                      </div>
+                    )}
                   {selectedAnn.type === 'text' && (
                     <>
                       <button
