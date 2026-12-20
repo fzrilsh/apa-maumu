@@ -233,3 +233,69 @@ func TestGeminiCircuitBreakerAfterThreeConsecutive429(t *testing.T) {
 		t.Fatalf("unexpected message after 15.00 WIB: %q", circuitErr.Message)
 	}
 }
+
+func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
+	// 1) Verify both /cv and route systemInstruction payloads embed antislop rules
+	cvPayload := buildGeminiPayload(ChatRequest{Mode: "cv", Message: "buat cv admin"}, "gemini-3.5-flash-lite")
+	cvSys := cvPayload["systemInstruction"].(map[string]any)["parts"].([]map[string]string)[0]["text"]
+	for _, want := range []string{"ANTISLOP", "DILARANG mengarang fakta", "em dash", "visioner", "Mengelola", "Semoga membantu!"} {
+		if !strings.Contains(cvSys, want) {
+			t.Fatalf("expected cv systemInstruction to contain %q", want)
+		}
+	}
+
+	routePayload := buildGeminiPayload(ChatRequest{Mode: "route", Message: "gabung pdf"}, "gemini-3.5-flash-lite")
+	routeSys := routePayload["systemInstruction"].(map[string]any)["parts"].([]map[string]string)[0]["text"]
+	for _, want := range []string{"em dash", "Semoga membantu!", "visioner"} {
+		if !strings.Contains(routeSys, want) {
+			t.Fatalf("expected route systemInstruction to contain %q", want)
+		}
+	}
+
+	// 2) Verify parseGeminiResponse deterministically strips em dashes, spaced en-dashes, and double hyphens
+	rawCVEnvelope := []byte(`{
+		"candidates": [{
+			"content": {
+				"parts": [{
+					"text": "{\"in_scope\":true,\"reply\":\"CV rapi \u2014 siap dicek.\",\"cv_data\":{\"fullName\":\"Raka Pratama\",\"roleTitle\":\"Admin Gudang\",\"summary\":\"Berpengalaman mengelola stok \u2014 rapi dan teliti -- tanpa telat.\",\"experiences\":[{\"role\":\"Staf Admin\",\"company\":\"Toko Jaya\",\"period\":\"2024\",\"bullets\":[\"Mencatat stok barang \u2014 harian dan bulanan\",\"Memeriksa faktur \u2013 masuk dan keluar\"]}],\"education\":[{\"degree\":\"SMK Akuntansi\",\"institution\":\"SMKN 1\",\"period\":\"2020-2023\",\"details\":\"Lulus tepat waktu \u2014 jurusan akuntansi\"}],\"skills\":[\"Excel \u2014 Pivot\",\"Input Stok\"]}}"
+				}]
+			}
+		}]
+	}`)
+
+	cvOut, err := parseGeminiResponse("cv", rawCVEnvelope)
+	if err != nil {
+		t.Fatalf("parseGeminiResponse cv error: %v", err)
+	}
+	checks := []string{
+		cvOut.Reply,
+		cvOut.CVData.Summary,
+		cvOut.CVData.Experiences[0].Bullets[0],
+		cvOut.CVData.Experiences[0].Bullets[1],
+		cvOut.CVData.Education[0].Details,
+		cvOut.CVData.Skills[0],
+	}
+	for _, text := range checks {
+		if strings.Contains(text, "\u2014") || strings.Contains(text, " \u2013 ") || strings.Contains(text, " -- ") {
+			t.Fatalf("antislop sanitizer leaked forbidden dash in %q", text)
+		}
+	}
+
+	// 3) Verify route reply also strips em dash
+	rawRouteEnvelope := []byte(`{
+		"candidates": [{
+			"content": {
+				"parts": [{
+					"text": "{\"in_scope\":true,\"reply\":\"Bisa langsung gabungin foto \u2014 pilih alat PDF ya.\",\"suggested_tool\":\"pdf\"}"
+				}]
+			}
+		}]
+	}`)
+	routeOut, err := parseGeminiResponse("route", rawRouteEnvelope)
+	if err != nil {
+		t.Fatalf("parseGeminiResponse route error: %v", err)
+	}
+	if strings.Contains(routeOut.Reply, "\u2014") {
+		t.Fatalf("expected em dash stripped from route reply, got %q", routeOut.Reply)
+	}
+}
