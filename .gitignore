@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.vite/
+
+# Go binaries & test caches
+bin/
+*.exe
+*.out
+coverage.out
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Temporary worker files
+tmp/
