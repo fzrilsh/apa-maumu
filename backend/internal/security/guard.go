@@ -390,7 +390,12 @@ func (g *Guard) readDeviceCookie(r *http.Request) (string, bool) {
 
 func (g *Guard) writeDeviceCookie(w http.ResponseWriter, r *http.Request, deviceID string) {
 	sig := g.SignPayload(deviceID)
-	secure := g.cfg.CookieSecure || r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	isHTTPS := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	secure := g.cfg.CookieSecure || isHTTPS
+	// Allow plain HTTP localhost/private-network dev testing even if COOKIE_SECURE=true in .env.
+	if isLocalOrPrivateIP(g.ExtractClientIP(r)) && !isHTTPS {
+		secure = false
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     DeviceCookieName,
 		Value:    deviceID + "." + sig,

@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,25 +24,38 @@ import (
 	"apamaumu/backend/internal/worker"
 )
 
+const (
+	chatMaxBodyBytes = 24 << 10 // 24 KB strict request cap for /api/chat
+	cspPolicy        = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://challenges.cloudflare.com https://cdn.jsdelivr.net https://staticimgly.com; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' blob: data:; frame-src 'self' blob: https://challenges.cloudflare.com; connect-src 'self' blob: data: https://challenges.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://staticimgly.com https://tessdata.projectnaptha.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+)
+
+var errBodyTooLarge = errors.New("request body too large")
+
 // Server bundles all dependencies for HTTP handlers.
 type Server struct {
-	cfg     config.Config
-	store   store.Store
-	guard   *security.Guard
-	gemini  *gemini.Client
-	worker  *worker.Worker
-	nowFunc func() time.Time
+	cfg           config.Config
+	store         store.Store
+	guard         *security.Guard
+	gemini        *gemini.Client
+	worker        *worker.Worker
+	apiLimiter    *security.RateLimiter
+	chatLimiter   *security.RateLimiter
+	workerLimiter *security.RateLimiter
+	nowFunc       func() time.Time
 }
 
 // NewServer constructs a Server.
 func NewServer(cfg config.Config, st store.Store, g *security.Guard, gem *gemini.Client, wk *worker.Worker) *Server {
 	return &Server{
-		cfg:     cfg,
-		store:   st,
-		guard:   g,
-		gemini:  gem,
-		worker:  wk,
-		nowFunc: time.Now,
+		cfg:           cfg,
+		store:         st,
+		guard:         g,
+		gemini:        gem,
+		worker:        wk,
+		apiLimiter:    security.NewRateLimiter(60, time.Minute),
+		chatLimiter:   security.NewRateLimiter(8, time.Minute),
+		workerLimiter: security.NewRateLimiter(8, time.Minute),
+		nowFunc:       time.Now,
 	}
 }
 
@@ -47,6 +63,9 @@ func NewServer(cfg config.Config, st store.Store, g *security.Guard, gem *gemini
 func (s *Server) SetNowFunc(fn func() time.Time) {
 	if fn != nil {
 		s.nowFunc = fn
+		s.apiLimiter.SetNowFunc(fn)
+		s.chatLimiter.SetNowFunc(fn)
+		s.workerLimiter.SetNowFunc(fn)
 	}
 }
 
@@ -60,11 +79,17 @@ func (s *Server) Router() http.Handler {
 	r.Get("/healthz", s.handleHealthz)
 
 	r.Route("/api", func(api chi.Router) {
+		api.Use(apiNoStoreHeaders)
+		api.Use(s.rateLimitMiddleware(s.apiLimiter))
+		api.Use(sameOriginCSRFMiddleware)
+
 		api.Get("/status", s.handleStatus)
 		api.Post("/quota/authorize", s.handleQuotaAuthorize)
-		api.Post("/chat", s.handleChat)
-		api.Post("/worker/office-to-pdf", s.handleOfficeToPDF)
-		api.Post("/worker/compress-pdf", s.handleCompressPDF)
+
+		api.With(s.rateLimitMiddleware(s.chatLimiter)).Post("/chat", s.handleChat)
+		api.With(s.rateLimitMiddleware(s.workerLimiter)).Post("/worker/office-to-pdf", s.handleOfficeToPDF)
+		api.With(s.rateLimitMiddleware(s.workerLimiter)).Post("/worker/compress-pdf", s.handleCompressPDF)
+
 		api.Get("/files/{jobId}", s.handleDownloadFile)
 		api.Delete("/files/{jobId}", s.handleDeleteFile)
 		api.NotFound(func(w http.ResponseWriter, r *http.Request) {
@@ -80,9 +105,52 @@ func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+		w.Header().Set("Content-Security-Policy", cspPolicy)
 		next.ServeHTTP(w, r)
 	})
+}
+
+func apiNoStoreHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func sameOriginCSRFMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+				writeError(w, http.StatusForbidden, "CSRF_REJECTED", "Permintaan lintas situs tidak diizinkan.")
+				return
+			}
+			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+				parsed, err := url.Parse(origin)
+				if err != nil || parsed.Host == "" || (r.Host != "" && !strings.EqualFold(parsed.Host, r.Host)) {
+					writeError(w, http.StatusForbidden, "CSRF_REJECTED", "Asal permintaan tidak sesuai dengan host aplikasi.")
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) rateLimitMiddleware(limiter *security.RateLimiter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ip := s.guard.ExtractClientIP(r)
+			if ok, retryAfter := limiter.Allow(ip); !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+				writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", "Terlalu banyak permintaan dalam waktu singkat. Coba lagi beberapa detik lagi ya.")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +238,11 @@ func (s *Server) handleQuotaAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req quotaAuthorizeReq
-	if err := decodeJSON(r, &req, 64<<10); err != nil {
+	if err := decodeJSON(w, r, &req, 64<<10); err != nil {
+		if errors.Is(err, errBodyTooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Ukuran permintaan terlalu besar.")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Format permintaan tidak valid.")
 		return
 	}
@@ -225,7 +297,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req gemini.ChatRequest
-	if err := decodeJSON(r, &req, 512<<10); err != nil {
+	if err := decodeJSON(w, r, &req, chatMaxBodyBytes); err != nil {
+		if errors.Is(err, errBodyTooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Ukuran pesan terlalu besar (maksimal 24 KB).")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Format pesan tidak valid.")
 		return
 	}
@@ -253,13 +329,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Fast-fail if AI key is missing or global circuit breaker is already open (before touching user quota).
-	if s.cfg.GeminiAPIKey == "" {
-		writeError(w, http.StatusServiceUnavailable, "AI_NOT_CONFIGURED", "Layanan asisten AI belum aktif pada server ini. Kamu tetap bisa memakai semua alat lewat tombol /.")
-		return
-	}
-	if circuitErr, err := s.gemini.CheckCircuit(r.Context()); err == nil && circuitErr != nil {
-		writeCircuitError(w, circuitErr)
+	if err := gemini.ValidateInputLimits(req); err != nil {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Teks terlalu panjang untuk diproses.")
 		return
 	}
 
@@ -268,14 +339,15 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		quotaReq = store.QuotaRequest{Tool: "cv"}
 	}
 
-	if qCheck, err := s.store.CheckQuotaAvailable(
+	qCheck, err := s.store.CheckQuotaAvailable(
 		r.Context(),
 		store.CurrentWIBDate(now),
 		cc.IdentityHash,
 		cc.IPHash,
 		quotaReq,
 		now,
-	); err != nil {
+	)
+	if err != nil {
 		if errors.Is(err, store.ErrQuotaExceeded) {
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{
 				"code":    "QUOTA_EXCEEDED",
@@ -288,11 +360,42 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Fast deterministic pre-check before touching Gemini or burning user quota.
+	if gemini.IsInjectionOrOffTopic(req) {
+		if mode == "cv" {
+			writeError(w, http.StatusBadRequest, "OUT_OF_SCOPE", gemini.CannedCVRefusal)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"reply": gemini.CannedRouteRefusal,
+			"quota": qCheck.Status,
+		})
+		return
+	}
+
+	// Fast-fail if AI key is missing or global circuit breaker is already open.
+	if s.cfg.GeminiAPIKey == "" {
+		writeError(w, http.StatusServiceUnavailable, "AI_NOT_CONFIGURED", "Layanan asisten AI belum aktif pada server ini. Kamu tetap bisa memakai semua alat lewat tombol /.")
+		return
+	}
+	if circuitErr, err := s.gemini.CheckCircuit(r.Context()); err == nil && circuitErr != nil {
+		writeCircuitError(w, circuitErr)
+		return
+	}
+
 	chatResp, err := s.gemini.Generate(r.Context(), req)
 	if err != nil {
 		var circuitErr *gemini.CircuitError
 		if errors.As(err, &circuitErr) {
 			writeCircuitError(w, circuitErr)
+			return
+		}
+		if errors.Is(err, gemini.ErrOutOfScope) {
+			writeError(w, http.StatusBadRequest, "OUT_OF_SCOPE", gemini.CannedCVRefusal)
+			return
+		}
+		if errors.Is(err, gemini.ErrInputTooLarge) {
+			writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Teks terlalu panjang untuk diproses.")
 			return
 		}
 		if errors.Is(err, gemini.ErrRateLimited) {
@@ -303,35 +406,41 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "AI_NOT_CONFIGURED", "Layanan asisten AI belum aktif pada server ini. Kamu tetap bisa memakai semua alat lewat tombol /.")
 			return
 		}
+		log.Printf("gemini upstream error (mode=%s, model=%s): %v", mode, s.cfg.GeminiModel, err)
 		writeError(w, http.StatusBadGateway, "AI_UPSTREAM_ERROR", "Asisten AI sedang mengalami gangguan sementara. Silakan coba lagi sebentar.")
 		return
 	}
 
-	// Only consume daily user quota after Gemini succeeds.
-	qRes, err := s.store.AuthorizeAndConsumeQuota(
-		r.Context(),
-		store.CurrentWIBDate(now),
-		cc.IdentityHash,
-		cc.IPHash,
-		quotaReq,
-		now,
-	)
-	if err != nil {
-		if errors.Is(err, store.ErrQuotaExceeded) {
-			writeJSON(w, http.StatusTooManyRequests, map[string]any{
-				"code":    "QUOTA_EXCEEDED",
-				"message": qRes.Reason,
-				"quota":   qRes.Status,
-			})
+	// Always consume quota when live Gemini was invoked for route (even if model returned in_scope=false),
+	// and for cv when model returned valid in-scope CV data.
+	finalQuota := qCheck.Status
+	if mode == "route" || chatResp.InScope {
+		qRes, err := s.store.AuthorizeAndConsumeQuota(
+			r.Context(),
+			store.CurrentWIBDate(now),
+			cc.IdentityHash,
+			cc.IPHash,
+			quotaReq,
+			now,
+		)
+		if err != nil {
+			if errors.Is(err, store.ErrQuotaExceeded) {
+				writeJSON(w, http.StatusTooManyRequests, map[string]any{
+					"code":    "QUOTA_EXCEEDED",
+					"message": qRes.Reason,
+					"quota":   qRes.Status,
+				})
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mencatat kuota.")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mencatat kuota.")
-		return
+		finalQuota = qRes.Status
 	}
 
 	resp := map[string]any{
 		"reply": chatResp.Reply,
-		"quota": qRes.Status,
+		"quota": finalQuota,
 	}
 	if chatResp.SuggestedTool != "" {
 		resp["suggested_tool"] = chatResp.SuggestedTool
@@ -602,10 +711,19 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func decodeJSON(r *http.Request, dst any, maxBytes int64) error {
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	defer r.Body.Close()
-	dec := json.NewDecoder(io.LimitReader(r.Body, maxBytes))
-	return dec.Decode(dst)
+	dec := json.NewDecoder(r.Body)
+	err := dec.Decode(dst)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return errBodyTooLarge
+		}
+		return err
+	}
+	return nil
 }
 
 func extractQueryParam(rawURL, key string) string {

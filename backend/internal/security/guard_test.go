@@ -72,6 +72,30 @@ func TestExtractIPAndSignedCookie(t *testing.T) {
 	if !cc3.IsNewDevice || cc3.IdentityHash == cc.IdentityHash {
 		t.Fatalf("expected tampered cookie to be rejected")
 	}
+
+	// Plain HTTP localhost must omit Secure even when COOKIE_SECURE=true; HTTPS keeps Secure=true
+	gSecure := NewGuard(config.Config{AppHMACSecret: "sec", CookieSecure: true, TrustCFHeaders: true}, st)
+
+	reqLocal := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	reqLocal.RemoteAddr = "127.0.0.1:54321"
+	recLocal := httptest.NewRecorder()
+	if _, err := gSecure.Evaluate(context.Background(), recLocal, reqLocal); err != nil {
+		t.Fatal(err)
+	}
+	if cLocal := recLocal.Result().Cookies(); len(cLocal) != 1 || cLocal[0].Secure {
+		t.Fatalf("expected Secure=false on plain HTTP localhost, got %+v", cLocal)
+	}
+
+	reqHTTPS := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	reqHTTPS.RemoteAddr = "127.0.0.1:54321"
+	reqHTTPS.Header.Set("X-Forwarded-Proto", "https")
+	recHTTPS := httptest.NewRecorder()
+	if _, err := gSecure.Evaluate(context.Background(), recHTTPS, reqHTTPS); err != nil {
+		t.Fatal(err)
+	}
+	if cHTTPS := recHTTPS.Result().Cookies(); len(cHTTPS) != 1 || !cHTTPS[0].Secure {
+		t.Fatalf("expected Secure=true when X-Forwarded-Proto=https, got %+v", cHTTPS)
+	}
 }
 
 func TestAntiVPNLayersAndCache(t *testing.T) {

@@ -62,7 +62,7 @@ func Load() Config {
 		AllowMemoryStore:   allowMem,
 		AppHMACSecret:      secret,
 		GeminiAPIKey:       strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
-		GeminiModel:        getEnvOrDefault("GEMINI_MODEL", "gemini-2.5-flash"),
+		GeminiModel:        getEnvOrDefault("GEMINI_MODEL", "gemini-3.5-flash-lite"),
 		GeminiBaseURL:      strings.TrimRight(getEnvOrDefault("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com"), "/"),
 		TurnstileSiteKey:   strings.TrimSpace(os.Getenv("TURNSTILE_SITE_KEY")),
 		TurnstileSecretKey: strings.TrimSpace(os.Getenv("TURNSTILE_SECRET_KEY")),

@@ -36,7 +36,9 @@ export function QrToolCard({
   onAnnounce
 }: QrToolCardProps) {
   const [mode, setMode] = useState<QrMode>('url');
-  const [content, setContent] = useState(initialText || 'https://apamaumu.id');
+  const [content, setContent] = useState(
+    initialText || 'https://apamaumu.fazrilsh.com'
+  );
   const [phone, setPhone] = useState('');
   const [waMessage, setWaMessage] = useState('');
   const [ssid, setSsid] = useState('');

@@ -79,6 +79,8 @@ func (execRunner) OfficeToPDF(ctx context.Context, inputPath, outDir, profileDir
 		"soffice",
 		"--headless",
 		"--norestore",
+		"--nofirststartwizard",
+		"--nologo",
 		"--nolockcheck",
 		"--nodefault",
 		"-env:UserInstallation="+profileURL,
