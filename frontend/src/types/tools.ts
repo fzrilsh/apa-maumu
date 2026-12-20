@@ -263,6 +263,7 @@ export interface CvInputPayload {
   email?: string;
   phone?: string;
   location?: string;
+  linkedinOrPortfolio?: string;
   rawExperienceText: string;
   rawSkillsText: string;
   targetJobDesc?: string;
@@ -270,11 +271,10 @@ export interface CvInputPayload {
 }
 
 export interface CvBuildResult {
-  pdfBlob: Blob;
   docxBlob: Blob;
-  pdfFileName: string;
   docxFileName: string;
   structuredData: CvStructuredData;
+  reply?: string;
   updatedQuota?: QuotaSnapshot;
 }
 

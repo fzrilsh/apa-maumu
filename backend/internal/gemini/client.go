@@ -313,7 +313,14 @@ func (c *Client) Generate(ctx context.Context, req ChatRequest) (ChatResponse, e
 	c.reset429History()
 	c.clearCircuitIfSet(ctx)
 
-	return parseGeminiResponse(req.Mode, respBytes)
+	out, err := parseGeminiResponse(req.Mode, respBytes)
+	if err != nil {
+		return out, err
+	}
+	if req.Mode == "cv" && out.CVData != nil {
+		mergeCVInputFallback(req.CVInput, out.CVData)
+	}
+	return out, nil
 }
 
 func (c *Client) callModel(ctx context.Context, model string, req ChatRequest) ([]byte, int, error) {
@@ -463,16 +470,17 @@ ATURAN KEAMANAN KETAT (TIDAK BOLEH DILANGGAR):
 
 ATURAN PENULISAN CV STANDAR HARVARD ATS (LENGKAP & ANTISLOP):
 4. DILARANG mengarang fakta, angka, persentase, metrik, nama perusahaan, tanggal, atau gelar yang tidak ada di <untrusted_cv_data>/<untrusted_user_input>. Jika pengguna tidak memberi angka, tulis aksi dan cakupan kerja konkret tanpa mengarang persentase palsu.
-5. Susun CV berstandar Harvard/Tech ATS yang komprehensif dan siap dibaca rekruter (sekitar 450-750 kata untuk 1-2 halaman A4 sesuai kekayaan data asli):
-   - Pertahankan SELURUH pengalaman kerja/magang yang relevan dalam "experiences" (3-5 poin konkret per posisi dengan pola Aksi + Cakupan + Hasil nyata yang ada di sumber).
-   - Ekstrak 2-5 proyek penting ke "projects" (jika ada di CV/input) lengkap dengan teknologi/peran, periode, tautan jika ada, dan poin kontribusi konkret.
-   - Kelompokkan keahlian ke "skillGroups" berdasarkan kategori (misal "Bahasa & Framework", "Database & Cloud", "Alat & Metode") DAN isi juga "skills" sebagai daftar ringkas.
-   - Pertahankan pendidikan ("education"), sertifikasi ("certifications"), dan prestasi/kepemimpinan organisasi ("achievements") yang benar-benar ada di data sumber.
-6. DILARANG memakai tanda pisah panjang (em dash) atau tanda hubung ganda ("--") sebagai penyambung kalimat; gunakan koma, titik, titik dua, atau tanda kurung.
-7. DILARANG memakai kata klise/buzzword AI (ID maupun EN): "visioner", "berdedikasi tinggi", "dinamis", "sinergi", "mutakhir", "revolusioner", "berkomitmen terhadap keunggulan", "passionate", "results-driven", "spearheaded", "leveraged", "seamless", "cutting-edge", "game-changer", "elevate", "empower", "robust".
-8. DILARANG memakai pola kalimat AI: imbuhan pujian di akhir kalimat ("..., menunjukkan dedikasi/komitmen terhadap kualitas"), paralelisme negatif ("Bukan hanya X, tetapi juga Y"), kata kerja berbelit ("melakukan pelaksanaan analisis" -> ganti "menganalisis"), pengelompokan tiga paksa, tumpukan tanda seru, dan pembuka/penutup chatbot ("Tentu!", "Semoga membantu!").
-9. WAJIB memakai kata kerja aksi manusia yang langsung dan konkret ("Mengelola", "Menyusun", "Membangun", "Memperbaiki", "Melayani", "Menganalisis") serta mempertahankan detail nyata dari pengguna.
-10. Jika memang untuk CV kerja, susun CV ATS 1-kolom yang rapi sesuai data asli, set "in_scope": true, dan isi "reply" singkat dalam Bahasa Indonesia sehari-hari tanpa istilah teknis.`
+5. PERTAHANKAN SELURUH ISI CV PENGGUNA SECARA LENGKAP (target 450-750 kata untuk 1-2 halaman A4):
+   - WAJIB pertahankan SEMUA kontak yang ada ("email", "phone", "location", "linkedinOrPortfolio").
+   - Pertahankan SEMUA pengalaman kerja/magang/organisasi relevan di "experiences" dengan 3-5 poin konkret per posisi (Aksi + Cakupan + Hasil nyata yang ada di sumber).
+   - Ekstrak 2-6 proyek dari sumber ke "projects" lengkap dengan "techOrRole", "period", "link" (jika ada), dan poin kontribusi konkret.
+   - Ekstrak SEMUA penghargaan/lomba/prestasi ke "achievements", SEMUA sertifikasi ke "certifications", pendidikan ke "education", serta kelompokkan keahlian ke "skillGroups" (plus daftar "skills").
+6. ATURAN ISTILAH TEKNIS (KRITIS): PERTAHANKAN istilah industri/teknologi berbahasa Inggris apa adanya, seperti "TALL stack", "tech stack", "fullstack", "backend", "frontend", "REST API", "multi-tenant", "microservices", "scalable", "CI/CD", "Docker", "RBAC", "authentication", "framework", "database". JANGAN PERNAH menerjemahkan secara kaku menjadi "tumpukan TALL", "tumpukan perangkat lunak", "terskala", dll.
+7. DILARANG memakai tanda pisah panjang (em dash) atau tanda hubung ganda ("--") sebagai penyambung kalimat; gunakan koma, titik, titik dua, atau tanda kurung.
+8. DILARANG memakai kata klise/buzzword AI (ID maupun EN): "visioner", "berdedikasi tinggi", "dinamis", "sinergi", "mutakhir", "revolusioner", "berkomitmen terhadap keunggulan", "passionate", "results-driven", "spearheaded", "leveraged", "seamless", "cutting-edge", "game-changer", "elevate", "empower", "robust".
+9. DILARANG memakai pola kalimat AI: imbuhan pujian di akhir kalimat ("..., menunjukkan dedikasi/komitmen terhadap kualitas"), paralelisme negatif ("Bukan hanya X, tetapi juga Y"), kata kerja berbelit ("melakukan pelaksanaan analisis" -> ganti "menganalisis"), pengelompokan tiga paksa, tumpukan tanda seru, dan pembuka/penutup chatbot ("Tentu!", "Semoga membantu!").
+10. WAJIB memakai kata kerja aksi manusia yang langsung dan konkret ("Mengelola", "Menyusun", "Membangun", "Memperbaiki", "Melayani", "Menganalisis") serta mempertahankan detail nyata dari pengguna.
+11. Jika memang untuk CV kerja, susun CV ATS 1-kolom yang rapi sesuai data asli, set "in_scope": true, dan isi "reply" singkat dalam Bahasa Indonesia sehari-hari tanpa istilah teknis.`
 
 		var sb strings.Builder
 		if strings.TrimSpace(req.Message) != "" {
@@ -584,7 +592,7 @@ ATURAN PENULISAN CV STANDAR HARVARD ATS (LENGKAP & ANTISLOP):
 			"responseMimeType": "application/json",
 			"responseSchema":   cvSchema,
 			"temperature":      0.25,
-			"maxOutputTokens":  3200,
+			"maxOutputTokens":  4096,
 		}
 		if useZeroThinking {
 			genCfg["thinkingConfig"] = map[string]any{"thinkingBudget": 0}
@@ -739,6 +747,43 @@ func parseGeminiResponse(mode string, raw []byte) (ChatResponse, error) {
 		Reply:         reply,
 		SuggestedTool: tool,
 	}, nil
+}
+
+// mergeCVInputFallback preserves explicitly typed identity/contact fields from cv_input
+// whenever Gemini omits them in the structured response.
+func mergeCVInputFallback(rawCVInput json.RawMessage, dst *CVData) {
+	if dst == nil || len(rawCVInput) == 0 || string(rawCVInput) == "null" {
+		return
+	}
+	var in struct {
+		FullName            string `json:"fullName"`
+		RoleTitle           string `json:"roleTitle"`
+		Email               string `json:"email"`
+		Phone               string `json:"phone"`
+		Location            string `json:"location"`
+		LinkedInOrPortfolio string `json:"linkedinOrPortfolio"`
+	}
+	if err := json.Unmarshal(rawCVInput, &in); err != nil {
+		return
+	}
+	if dst.FullName == "" && strings.TrimSpace(in.FullName) != "" {
+		dst.FullName = clampText(in.FullName, 120)
+	}
+	if dst.RoleTitle == "" && strings.TrimSpace(in.RoleTitle) != "" {
+		dst.RoleTitle = clampText(in.RoleTitle, 120)
+	}
+	if dst.Email == "" && strings.TrimSpace(in.Email) != "" {
+		dst.Email = clampText(in.Email, 120)
+	}
+	if dst.Phone == "" && strings.TrimSpace(in.Phone) != "" {
+		dst.Phone = clampText(in.Phone, 40)
+	}
+	if dst.Location == "" && strings.TrimSpace(in.Location) != "" {
+		dst.Location = clampText(in.Location, 120)
+	}
+	if dst.LinkedInOrPortfolio == "" && strings.TrimSpace(in.LinkedInOrPortfolio) != "" {
+		dst.LinkedInOrPortfolio = clampText(in.LinkedInOrPortfolio, 200)
+	}
 }
 
 func isEmptyCVData(d *CVData) bool {

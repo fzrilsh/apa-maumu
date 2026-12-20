@@ -256,7 +256,7 @@ export function WorkbenchPanel({
                   structured?.email || cvInput.email || '',
                   structured?.phone || cvInput.phone || '',
                   structured?.location || cvInput.location || '',
-                  structured?.linkedinOrPortfolio || ''
+                  structured?.linkedinOrPortfolio || cvInput.linkedinOrPortfolio || ''
                 ]
                   .filter(Boolean)
                   .join(' | ')}
@@ -368,7 +368,8 @@ export function WorkbenchPanel({
                 <div className="space-y-1 text-xs leading-relaxed">
                   {structured.skillGroups.map((grp, i) => (
                     <div key={i}>
-                      <strong>{grp.category}:</strong> {grp.items.join(', ')}
+                      <strong>{grp.category}:</strong>{' '}
+                      {grp.items.join(', ')}
                     </div>
                   ))}
                 </div>
@@ -397,7 +398,7 @@ export function WorkbenchPanel({
             {structured?.achievements && structured.achievements.length > 0 && (
               <div>
                 <div className="text-xs font-bold uppercase tracking-wide mb-1">
-                  Prestasi &amp; Organisasi
+                  Prestasi &amp; Penghargaan
                 </div>
                 <ul className="list-disc pl-4 space-y-0.5 text-xs">
                   {structured.achievements.map((ach, i) => (

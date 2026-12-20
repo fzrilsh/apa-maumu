@@ -118,17 +118,14 @@ export function CvToolCard({
         status: 'done',
         cvResult: built,
         result: {
-          fileName: built.pdfFileName,
-          meta: 'Format 1 kolom rapi, tersedia PDF dan Word',
-          primaryBlob: built.pdfBlob,
-          primaryLabel: 'PDF',
-          secondaryBlob: built.docxBlob,
-          secondaryFileName: built.docxFileName,
-          secondaryLabel: 'Word',
+          fileName: built.docxFileName,
+          meta: 'Format 1 kolom standar ATS (.docx), siap diedit ulang di Word atau Google Docs',
+          primaryBlob: built.docxBlob,
+          primaryLabel: 'Word (.docx)',
           ttlSeconds: 60
         }
       }));
-      onAnnounce(`Berhasil! CV ${built.pdfFileName} siap disimpan.`);
+      onAnnounce(`Berhasil! CV ${built.docxFileName} siap disimpan.`);
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === 'AI_GLOBAL_QUOTA_EXHAUSTED') {
@@ -163,7 +160,7 @@ export function CvToolCard({
             style={{ color: 'var(--ink-secondary)' }}
           >
             Unggah CV lama (PDF, Word, foto, atau teks) atau isi data di bawah,
-            nanti dirapikan jadi CV 1 kolom siap kirim (1x sehari).
+            nanti dirapikan jadi file Word (.docx) 1 kolom yang mudah diedit ulang (1x sehari).
           </p>
         </div>
         <button
@@ -392,6 +389,38 @@ export function CvToolCard({
             placeholder="0812..."
             value={cvInput.phone || ''}
             onChange={(e) => updateField('phone', e.target.value)}
+            className="field-input"
+          />
+        </div>
+        <div>
+          <label
+            htmlFor={`cv-location-${msg.id}`}
+            className="block text-xs font-medium mb-1"
+          >
+            Kota / Domisili (opsional)
+          </label>
+          <input
+            id={`cv-location-${msg.id}`}
+            type="text"
+            placeholder="Contoh: Bandung / Jakarta"
+            value={cvInput.location || ''}
+            onChange={(e) => updateField('location', e.target.value)}
+            className="field-input"
+          />
+        </div>
+        <div>
+          <label
+            htmlFor={`cv-linkedin-${msg.id}`}
+            className="block text-xs font-medium mb-1"
+          >
+            LinkedIn / GitHub (opsional)
+          </label>
+          <input
+            id={`cv-linkedin-${msg.id}`}
+            type="url"
+            placeholder="linkedin.com/in/... atau github.com/..."
+            value={cvInput.linkedinOrPortfolio || ''}
+            onChange={(e) => updateField('linkedinOrPortfolio', e.target.value)}
             className="field-input"
           />
         </div>

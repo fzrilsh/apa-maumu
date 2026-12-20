@@ -44,9 +44,9 @@ export const TOOLS: ToolDefinition[] = [
     id: 'cv',
     cmd: '/cv',
     name: 'Bikin CV Kerja',
-    shortDesc: 'CV rapi siap kirim',
-    menuDesc: 'Susun CV 1 kolom ramah seleksi kerja (1x per hari)',
-    mumuHint: 'Ceritakan pengalamanmu santai aja, nanti aku rapikan jadi CV!',
+    shortDesc: 'CV Word siap edit & kirim',
+    menuDesc: 'Susun CV Word 1 kolom rapi standar lamaran kerja (1x per hari)',
+    mumuHint: 'Ceritakan pengalamanmu atau unggah CV lama, langsung jadi Word rapi siap edit!',
     requiresAI: true,
     usesFileQuota: false,
     acceptFiles: '.pdf,.docx,.txt,.md,.rtf,image/*'

@@ -117,6 +117,7 @@ export function App() {
     email: '',
     phone: '',
     location: '',
+    linkedinOrPortfolio: '',
     rawExperienceText: '',
     rawSkillsText: '',
     targetJobDesc: ''
@@ -782,6 +783,7 @@ export function App() {
       email: '',
       phone: '',
       location: '',
+      linkedinOrPortfolio: '',
       rawExperienceText: '',
       rawSkillsText: '',
       targetJobDesc: ''

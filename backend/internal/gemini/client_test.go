@@ -245,17 +245,24 @@ func TestGeminiCircuitBreakerAfterThreeConsecutive429(t *testing.T) {
 }
 
 func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
-	// 1) Verify both /cv and route systemInstruction payloads embed antislop & Harvard ATS rules
+	// 1) Verify both /cv and route systemInstruction payloads embed antislop, tech terminology, & Harvard ATS rules
 	cvPayload := buildGeminiPayload(ChatRequest{Mode: "cv", Message: "buat cv admin"}, "gemini-3.5-flash-lite")
 	cvSys := cvPayload["systemInstruction"].(map[string]any)["parts"].([]map[string]string)[0]["text"]
-	for _, want := range []string{"ANTISLOP", "HARVARD", "DILARANG mengarang fakta", "em dash", "visioner", "Mengelola", "Semoga membantu!", "projects", "skillGroups", "achievements"} {
+	for _, want := range []string{"ANTISLOP", "HARVARD", "DILARANG mengarang fakta", "em dash", "visioner", "Mengelola", "Semoga membantu!", "projects", "skillGroups", "achievements", "TALL stack", "tumpukan TALL"} {
 		if !strings.Contains(cvSys, want) {
 			t.Fatalf("expected cv systemInstruction to contain %q", want)
 		}
 	}
 	cvGenCfg := cvPayload["generationConfig"].(map[string]any)
-	if cvGenCfg["maxOutputTokens"] != 3200 {
-		t.Fatalf("expected cv maxOutputTokens=3200, got %v", cvGenCfg["maxOutputTokens"])
+	if cvGenCfg["maxOutputTokens"] != 4096 {
+		t.Fatalf("expected cv maxOutputTokens=4096, got %v", cvGenCfg["maxOutputTokens"])
+	}
+
+	// Verify mergeCVInputFallback preserves typed contact fields when Gemini omits them
+	merged := &CVData{FullName: "Raka Pratama", RoleTitle: "Software Engineer", Summary: "Ringkas"}
+	mergeCVInputFallback([]byte(`{"email":"raka@example.com","phone":"081234567890","location":"Bandung","linkedinOrPortfolio":"github.com/rakapratama"}`), merged)
+	if merged.Email != "raka@example.com" || merged.Phone != "081234567890" || merged.Location != "Bandung" || merged.LinkedInOrPortfolio != "github.com/rakapratama" {
+		t.Fatalf("expected mergeCVInputFallback to preserve typed contacts, got %+v", merged)
 	}
 
 	// Verify 18,000-char /cv input passes ValidateInputLimits while 501-char route input is rejected

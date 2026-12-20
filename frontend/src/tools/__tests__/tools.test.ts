@@ -18,7 +18,7 @@ import {
   formatWordDocument,
   generateQrCode,
   importPdfPages,
-  renderCvPdfAndDocx
+  renderCvDocx
 } from '../index';
 import type { CvStructuredData, WordFormatConfig } from '../../types/tools';
 
@@ -292,13 +292,14 @@ describe('pdfEngine', () => {
 });
 
 describe('cvEngine', () => {
-  it('deterministically renders ATS-safe 1-column PDF and table-free DOCX', async () => {
+  it('deterministically renders Harvard ATS table-free editable DOCX with right-aligned dates, contacts, and all sections', async () => {
     const sampleCv: CvStructuredData = {
       fullName: 'Budi Santoso',
       roleTitle: 'Frontend Developer',
       email: 'budi@example.com',
       phone: '08123456789',
       location: 'Jakarta, Indonesia',
+      linkedinOrPortfolio: 'github.com/budisantoso',
       summary: 'Pengembang antarmuka web dengan pengalaman 3 tahun membangun aplikasi responsif.',
       experiences: [
         {
@@ -333,8 +334,8 @@ describe('cvEngine', () => {
       ],
       skillGroups: [
         {
-          category: 'Bahasa & Kerangka Kerja',
-          items: ['TypeScript', 'React', 'Next.js']
+          category: 'Programming Languages',
+          items: ['TypeScript', 'JavaScript', 'Go']
         },
         {
           category: 'Alat & Pengujian',
@@ -345,31 +346,35 @@ describe('cvEngine', () => {
       achievements: ['Juara 2 Hackathon Inovasi Digital 2023']
     };
 
-    const output = await renderCvPdfAndDocx(sampleCv);
-    expect(output.pdfFileName).toBe('cv-ats-budi-santoso.pdf');
+    const output = await renderCvDocx(sampleCv);
     expect(output.docxFileName).toBe('cv-ats-budi-santoso.docx');
 
-    // Verify PDF validity
-    const pdfBytes = new Uint8Array(await output.pdfBlob.arrayBuffer());
-    expect(new TextDecoder().decode(pdfBytes.slice(0, 5))).toBe('%PDF-');
-    const pdfDoc = await PDFDocument.load(pdfBytes);
-    expect(pdfDoc.getPageCount()).toBeGreaterThanOrEqual(1);
-
-    // Verify DOCX validity & strict ATS 1-column rule (zero <w:tbl> elements)
+    // Verify DOCX validity, Harvard layout, right-aligned tab stops, 0.65in margins, and zero table/em-dash traps
     const docxZip = await JSZip.loadAsync(await output.docxBlob.arrayBuffer());
     const docXml = await docxZip.file('word/document.xml')!.async('string');
     expect(docXml).toContain('Budi Santoso');
+    expect(docXml).toContain('budi@example.com');
+    expect(docXml).toContain('08123456789');
+    expect(docXml).toContain('github.com/budisantoso');
     expect(docXml).toContain('PENGALAMAN KERJA');
     expect(docXml).toContain('PT Karya Digital');
     expect(docXml).toContain('PROYEK UNGGULAN');
     expect(docXml).toContain('Platform E-Commerce Lokal');
     expect(docXml).toContain('KEAHLIAN');
-    expect(docXml).toContain('Bahasa &amp; Kerangka Kerja: ');
-    expect(docXml).toContain('TypeScript, React, Next.js');
-    expect(docXml).toContain('PRESTASI &amp; ORGANISASI');
+    expect(docXml).toContain('Programming Languages: ');
+    expect(docXml).toContain('TypeScript, JavaScript, Go');
+    expect(docXml).toContain('PRESTASI &amp; PENGHARGAAN');
     expect(docXml).toContain('Juara 2 Hackathon Inovasi Digital 2023');
+    expect(docXml).toContain('SERTIFIKASI');
+    expect(docXml).toContain('Google Mobile Web Specialist');
+    // Right-aligned date tab stops, real <w:tab/> element, and 0.65in (936 twips) margins
+    expect(docXml).toContain('w:val="right"');
+    expect(docXml).toContain('w:pos="10034"');
+    expect(docXml).toContain('<w:tab/>');
+    expect(docXml).toContain('w:top="936"');
     expect(docXml).not.toContain('<w:tbl>');
     expect(docXml).not.toContain('<w:cols w:num="2"');
+    expect(docXml).not.toContain('\u2014');
   });
 
   it('extracts CV text cleanly from .txt, .rtf, real .docx, and real 10-page .pdf files (capped at 18000 chars)', async () => {
@@ -480,12 +485,24 @@ describe('cvEngine', () => {
     const res = await buildCvDocuments({
       fullName: '',
       roleTitle: '',
+      email: 'raka@example.com',
+      phone: '081999888777',
+      location: 'Bandung',
+      linkedinOrPortfolio: 'linkedin.com/in/rakapratama',
       rawExperienceText: '',
       rawSkillsText: '',
       existingCvText: 'Raka Pratama, Admin Gudang, pernah input stok di toko bangunan.'
     });
-    expect(res.pdfFileName).toBe('cv-ats-raka-pratama.pdf');
     expect(res.docxFileName).toBe('cv-ats-raka-pratama.docx');
+    expect(res.structuredData.email).toBe('raka@example.com');
+    expect(res.structuredData.phone).toBe('081999888777');
+    expect(res.structuredData.location).toBe('Bandung');
+    expect(res.structuredData.linkedinOrPortfolio).toBe('linkedin.com/in/rakapratama');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const outZip = await JSZip.loadAsync(await res.docxBlob.arrayBuffer());
+    const docXml = await outZip.file('word/document.xml')!.async('string');
+    expect(docXml).toContain('raka@example.com');
+    expect(docXml).toContain('081999888777');
   });
 });

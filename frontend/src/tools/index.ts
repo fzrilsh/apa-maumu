@@ -11,6 +11,6 @@ export { processPasPhoto } from './pasPhotoEngine';
 export {
   buildCvDocuments,
   extractCvSourceText,
-  renderCvPdfAndDocx,
+  renderCvDocx,
   type CvSourceExtractResult
 } from './cvEngine';
