@@ -359,9 +359,24 @@ func TestGeminiSuratTableAndExpandedRouteModes(t *testing.T) {
 	if len(subModeEnum) != 4 {
 		t.Fatalf("expected 4 suggested_sub_mode entries, got %v", subModeEnum)
 	}
+	for i, v := range enumTools {
+		if strings.TrimSpace(v) == "" {
+			t.Fatalf("expected non-empty suggested_tool enum entry at index %d, got %v", i, enumTools)
+		}
+	}
+	for i, v := range subModeEnum {
+		if strings.TrimSpace(v) == "" {
+			t.Fatalf("expected non-empty suggested_sub_mode enum entry at index %d (Gemini rejects empty enum values), got %v", i, subModeEnum)
+		}
+	}
 	subOut, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"text":"{\"in_scope\":true,\"reply\":\"Buka password lewat /pdf kunci ya.\",\"suggested_tool\":\"pdf\",\"suggested_sub_mode\":\"kunci\"}"}]}}]}`))
 	if err != nil || subOut.SuggestedTool != "pdf" || subOut.SuggestedSubMode != "kunci" {
 		t.Fatalf("expected pdf + kunci sub-mode, got %+v err=%v", subOut, err)
+	}
+	// Route response with "none" sub-mode (non-PDF tool) clears suggested_sub_mode to ""
+	suratRouteOut, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"text":"{\"in_scope\":true,\"reply\":\"Siap, yuk buat surat lewat /surat.\",\"suggested_tool\":\"surat\",\"suggested_sub_mode\":\"none\"}"}]}}]}`))
+	if err != nil || suratRouteOut.SuggestedTool != "surat" || suratRouteOut.SuggestedSubMode != "" {
+		t.Fatalf("expected surat with empty sub-mode, got %+v err=%v", suratRouteOut, err)
 	}
 	// Non-pdf tool clears invalid/stray sub-mode
 	nonPdfOut, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"text":"{\"in_scope\":true,\"reply\":\"Scan dokumenmu lewat /scan.\",\"suggested_tool\":\"scan\",\"suggested_sub_mode\":\"kunci\"}"}]}}]}`))

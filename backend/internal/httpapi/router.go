@@ -421,7 +421,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Printf("gemini upstream error (mode=%s, model=%s): %v", mode, s.cfg.GeminiModel, err)
-		writeError(w, http.StatusBadGateway, "AI_UPSTREAM_ERROR", "Asisten AI sedang mengalami gangguan sementara. Silakan coba lagi sebentar.")
+		writeError(w, http.StatusServiceUnavailable, "AI_UPSTREAM_ERROR", "Asisten AI sedang mengalami gangguan sementara. Silakan coba lagi sebentar.")
 		return
 	}
 

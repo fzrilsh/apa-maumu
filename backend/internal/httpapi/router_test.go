@@ -305,8 +305,8 @@ func TestNoRealIPSpoofingCleanQuotaErrorsAndNoBurnOnAIFailure(t *testing.T) {
 	reqFail.AddCookie(cUnconf)
 	recFail := httptest.NewRecorder()
 	routerWithGem.ServeHTTP(recFail, reqFail)
-	if recFail.Code != http.StatusBadGateway {
-		t.Fatalf("expected 502 on upstream 500, got %d", recFail.Code)
+	if recFail.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 on upstream 500, got %d", recFail.Code)
 	}
 
 	// Retry should STILL succeed and consume the 1/1 CV quota!

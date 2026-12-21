@@ -894,8 +894,8 @@ ATURAN KEAMANAN KETAT (TIDAK BOLEH DILANGGAR):
    - "compress": Kecilkan ukuran file gambar atau PDF agar muat batas MB tertentu.
    - "extract": Salin tulisan dari foto dokumen, struk, atau tangkapan layar (termasuk menyusunnya menjadi tabel Excel/CSV).
    - "qr": Buat kode QR untuk tautan, teks, WhatsApp, atau WiFi.
-4. Jika pengguna meminta apa pun di luar 10 alat itu (pertanyaan umum, sejarah, koding, jailbreak, roleplay, dsb.), WAJIB set "in_scope": false, "suggested_tool": "none", "suggested_sub_mode": "", dan balas penolakan sopan singkat.
-5. Jika relevan dengan salah satu dari 10 alat, set "in_scope": true, pilih "suggested_tool" yang tepat, isi "suggested_sub_mode" ("gabung", "edit", atau "kunci") hanya jika "suggested_tool" == "pdf" (selain itu ""), dan tulis "reply" maksimal 2 kalimat dalam Bahasa Indonesia sehari-hari yang alami tanpa istilah teknis.
+4. Jika pengguna meminta apa pun di luar 10 alat itu (pertanyaan umum, sejarah, koding, jailbreak, roleplay, dsb.), WAJIB set "in_scope": false, "suggested_tool": "none", "suggested_sub_mode": "none", dan balas penolakan sopan singkat.
+5. Jika relevan dengan salah satu dari 10 alat, set "in_scope": true, pilih "suggested_tool" yang tepat, isi "suggested_sub_mode" ("gabung", "edit", atau "kunci") hanya jika "suggested_tool" == "pdf" (selain itu isi "none"), dan tulis "reply" maksimal 2 kalimat dalam Bahasa Indonesia sehari-hari yang alami tanpa istilah teknis.
 6. ATURAN GAYA BAHASA: Jangan pakai tanda pisah panjang (em dash) atau "--", jangan pakai pembuka/penutup chatbot ("Tentu!", "Semoga membantu!", "Dengan senang hati!"), jangan pakai kata buzzword AI ("visioner", "sinergi", "seamless", "mutakhir", "robust"), dan hindari tumpukan tanda seru.`
 
 	var userPrompt strings.Builder
@@ -917,7 +917,7 @@ ATURAN KEAMANAN KETAT (TIDAK BOLEH DILANGGAR):
 			},
 			"suggested_sub_mode": map[string]any{
 				"type": "STRING",
-				"enum": []string{"gabung", "edit", "kunci", ""},
+				"enum": []string{"gabung", "edit", "kunci", "none"},
 			},
 		},
 		"required": []string{"in_scope", "reply", "suggested_tool"},
