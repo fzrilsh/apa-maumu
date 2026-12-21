@@ -456,4 +456,35 @@ func TestGeminiSuratTableAndExpandedRouteModes(t *testing.T) {
 	if strings.Contains(tableResp.TableData.Notes, "\u2014") {
 		t.Fatalf("expected em dash stripped from table notes, got %q", tableResp.TableData.Notes)
 	}
+
+	// 5) clampSuratData strips duplicate sender name from salamPenutup
+	onlyName := clampSuratData(&SuratData{
+		Judul:             "SURAT IZIN",
+		Perihal:           "Izin",
+		SalamPenutup:      "Fazril Syaveral Hillaby",
+		NamaPenandatangan: "Fazril Syaveral Hillaby",
+	})
+	if onlyName.SalamPenutup != "Hormat saya," || onlyName.NamaPenandatangan != "Fazril Syaveral Hillaby" {
+		t.Fatalf("expected salamPenutup fallback to 'Hormat saya,', got %+v", onlyName)
+	}
+
+	combinedSalam := clampSuratData(&SuratData{
+		Judul:             "SURAT IZIN",
+		Perihal:           "Izin",
+		SalamPenutup:      "Hormat saya,\nFazril Syaveral Hillaby",
+		NamaPenandatangan: "Fazril Syaveral Hillaby",
+	})
+	if combinedSalam.SalamPenutup != "Hormat saya," || strings.Contains(strings.ToLower(combinedSalam.SalamPenutup), "fazril") {
+		t.Fatalf("expected sender name stripped from salamPenutup, got %q", combinedSalam.SalamPenutup)
+	}
+
+	validSalam := clampSuratData(&SuratData{
+		Judul:             "SURAT PERNYATAAN",
+		Perihal:           "Pernyataan",
+		SalamPenutup:      "Yang membuat pernyataan,",
+		NamaPenandatangan: "Fazril Syaveral Hillaby",
+	})
+	if validSalam.SalamPenutup != "Yang membuat pernyataan," {
+		t.Fatalf("expected valid salamPenutup preserved, got %q", validSalam.SalamPenutup)
+	}
 }

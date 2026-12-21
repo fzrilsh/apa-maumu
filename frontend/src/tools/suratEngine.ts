@@ -41,6 +41,34 @@ function sanitizePdfText(text: string): string {
     .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function resolveClosingSalutation(
+  salamPenutup?: string,
+  namaPenandatangan?: string
+): string {
+  let salam = cleanText(salamPenutup || '');
+  const nama = cleanText(namaPenandatangan || '');
+
+  if (nama) {
+    const namaRegex = new RegExp(escapeRegex(nama), 'ig');
+    salam = salam.replace(namaRegex, ' ');
+    salam = salam
+      .replace(/^[\s,.:;\-]+/, '')
+      .replace(/[\s.:;\-]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  const lettersOnly = salam.replace(/[^a-zA-Z]/g, '');
+  if (lettersOnly.length < 3) {
+    return 'Hormat saya,';
+  }
+  return salam;
+}
+
 function slugifySurat(text: string): string {
   const slug = text
     .toLowerCase()
@@ -240,13 +268,18 @@ export async function renderSuratDocx(
     );
   }
 
+  const closingSalutation = resolveClosingSalutation(
+    data.salamPenutup,
+    data.namaPenandatangan
+  );
+
   children.push(
     new Paragraph({
       alignment: AlignmentType.RIGHT,
       spacing: { before: 220, after: 60, line: lineSpacing },
       children: [
         new TextRun({
-          text: cleanText(data.salamPenutup || 'Hormat saya,'),
+          text: closingSalutation,
           font: bodyFont,
           size: bodySize
         })
@@ -464,9 +497,14 @@ export async function renderSuratPdf(
     y -= 8;
   }
 
+  const closingSalutation = resolveClosingSalutation(
+    data.salamPenutup,
+    data.namaPenandatangan
+  );
+
   y -= 14;
   ensureSpace(140);
-  drawWrapped(data.salamPenutup || 'Hormat saya,', { align: 'right' });
+  drawWrapped(closingSalutation, { align: 'right' });
   y -= 6;
 
   const decodedSig = decodeDataUrlImage(signatureDataUrl);
@@ -589,8 +627,15 @@ export async function buildSuratDocuments(
     );
   }
 
+  const normalizedNama =
+    cleanText(response.surat_data.namaPenandatangan || '') || cleanText(input.namaPengirim);
   const data: SuratData = {
     ...response.surat_data,
+    namaPenandatangan: normalizedNama,
+    salamPenutup: resolveClosingSalutation(
+      response.surat_data.salamPenutup,
+      normalizedNama
+    ),
     butuhMeterai:
       typeof input.butuhMeterai === 'boolean'
         ? input.butuhMeterai

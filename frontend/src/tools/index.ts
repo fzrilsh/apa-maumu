@@ -26,6 +26,7 @@ export {
 export {
   renderSuratDocx,
   renderSuratPdf,
+  resolveClosingSalutation,
   buildSuratDocuments
 } from './suratEngine';
 export {

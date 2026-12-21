@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"apamaumu/backend/internal/config"
@@ -718,10 +720,11 @@ ATURAN PENULISAN SURAT RESMI INDONESIA (EYD):
 4. Gunakan tata bahasa Indonesia baku (EYD), sopan, lugas, dan siap dicetak di kertas A4.
 5. TANPA REKAYASA FAKTA: DILARANG mengarang tanggal baru, nomor surat, NIP, nama instansi, atau alasan yang tidak ada di input pengguna. Jika tanggal/kota tidak diisi, gunakan isi apa adanya atau tulis "[Kota, Tanggal]". Biarkan "nomorSurat" dan "lampiran" kosong jika tidak diberikan pengguna.
 6. Set "butuhMeterai": true untuk surat kuasa, surat perjanjian/pernyataan bermeterai, atau jika pengguna meminta meterai; selain itu set false.
-7. ANTISLOP COPYWRITING:
+7. SALAM PENUTUP vs PENANDATANGAN: "salamPenutup" WAJIB hanya berisi frasa salam penutup singkat seperti "Hormat saya,", "Yang membuat pernyataan,", atau "Pemberi kuasa," dan DILARANG keras berisi nama pengirim/penandatangan; nama pengirim HANYA boleh masuk ke field "namaPenandatangan".
+8. ANTISLOP COPYWRITING:
    - DILARANG memakai tanda pisah panjang (em dash) atau tanda hubung ganda ("--") di seluruh field.
    - DILARANG memakai kata klise AI ("visioner", "sinergi", "mutakhir", "seamless", "elevate", "robust") atau pembuka/penutup obrolan ("Tentu!", "Semoga membantu!").
-8. Set "in_scope": true dan tulis "reply" singkat (1 kalimat Bahasa Indonesia sehari-hari) yang menjelaskan surat sudah siap.`
+9. Set "in_scope": true dan tulis "reply" singkat (1 kalimat Bahasa Indonesia sehari-hari) yang menjelaskan surat sudah siap.`
 
 		var sb strings.Builder
 		if strings.TrimSpace(req.Message) != "" {
@@ -757,7 +760,7 @@ ATURAN PENULISAN SURAT RESMI INDONESIA (EYD):
 							"items": map[string]any{"type": "STRING"},
 						},
 						"paragrafPenutup":     map[string]any{"type": "STRING"},
-						"salamPenutup":        map[string]any{"type": "STRING"},
+						"salamPenutup":        map[string]any{"type": "STRING", "description": `Salam penutup singkat seperti "Hormat saya," tanpa nama pengirim`},
 						"namaPenandatangan":   map[string]any{"type": "STRING"},
 						"jabatanPenandatangan": map[string]any{"type": "STRING"},
 						"butuhMeterai":        map[string]any{"type": "BOOLEAN"},
@@ -1306,6 +1309,7 @@ func isEmptySuratData(d *SuratData) bool {
 }
 
 func clampSuratData(in *SuratData) *SuratData {
+	nama := clampText(in.NamaPenandatangan, 140)
 	out := &SuratData{
 		Judul:                clampText(in.Judul, 160),
 		KotaTanggal:          clampText(in.KotaTanggal, 120),
@@ -1317,8 +1321,8 @@ func clampSuratData(in *SuratData) *SuratData {
 		SalamPembuka:         clampText(in.SalamPembuka, 140),
 		ParagrafPembuka:      clampText(in.ParagrafPembuka, 900),
 		ParagrafPenutup:      clampText(in.ParagrafPenutup, 900),
-		SalamPenutup:         clampText(in.SalamPenutup, 140),
-		NamaPenandatangan:    clampText(in.NamaPenandatangan, 140),
+		SalamPenutup:         sanitizeSalamPenutup(in.SalamPenutup, nama),
+		NamaPenandatangan:    nama,
 		JabatanPenandatangan: clampText(in.JabatanPenandatangan, 140),
 		ButuhMeterai:         in.ButuhMeterai,
 	}
@@ -1335,6 +1339,35 @@ func clampSuratData(in *SuratData) *SuratData {
 		out.ParagrafIsi = []string{}
 	}
 	return out
+}
+
+// sanitizeSalamPenutup ensures salamPenutup contains only a closing salutation phrase
+// and never repeats the signer's name (which belongs solely in namaPenandatangan).
+func sanitizeSalamPenutup(salam, nama string) string {
+	cleaned := clampText(salam, 140)
+	cleanNama := clampText(nama, 140)
+	if cleanNama != "" {
+		normSalam := strings.TrimRight(strings.TrimSpace(cleaned), ",.;:")
+		normNama := strings.TrimRight(strings.TrimSpace(cleanNama), ",.;:")
+		if strings.EqualFold(normSalam, normNama) {
+			return "Hormat saya,"
+		}
+		if normNama != "" {
+			re := regexp.MustCompile("(?i)" + regexp.QuoteMeta(normNama))
+			stripped := re.ReplaceAllString(cleaned, "")
+			cleaned = strings.TrimSpace(strings.Join(strings.Fields(stripped), " "))
+		}
+	}
+	letterCount := 0
+	for _, r := range cleaned {
+		if unicode.IsLetter(r) {
+			letterCount++
+		}
+	}
+	if cleaned == "" || letterCount < 3 {
+		return "Hormat saya,"
+	}
+	return cleaned
 }
 
 func isEmptyTableData(d *TableData) bool {
