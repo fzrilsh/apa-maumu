@@ -278,25 +278,21 @@ export function ScanToolCard({
         </p>
       </div>
 
-      <div
-        className="mt-3 p-3 rounded-[10px] flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
-        style={{ background: 'var(--bg-muted)' }}
-      >
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold truncate">
-            {file ? file.name : 'Belum ada foto dokumen'}
+      {file && (
+        <div
+          className="mt-3 p-3 rounded-[10px] flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
+          style={{ background: 'var(--bg-muted)' }}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold truncate">{file.name}</div>
+            <div
+              className="text-xs font-mono-tabular mt-0.5"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              {formatBytesCompact(file.size)} | Geser 4 bulatan di sudut kertas
+            </div>
           </div>
-          <div
-            className="text-xs font-mono-tabular mt-0.5"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
-            {file
-              ? `${formatBytesCompact(file.size)} | Geser 4 bulatan di sudut kertas`
-              : 'Mendukung foto JPG, PNG, atau WebP'}
-          </div>
-        </div>
-        <div className="flex flex-col gap-2 w-full sm:flex-row sm:items-center sm:w-auto sm:shrink-0">
-          {file && (
+          <div className="flex flex-col gap-2 w-full sm:flex-row sm:items-center sm:w-auto sm:shrink-0">
             <button
               type="button"
               className="btn-secondary btn-sm w-full sm:w-auto"
@@ -307,16 +303,16 @@ export function ScanToolCard({
             >
               Reset Sudut
             </button>
-          )}
-          <button
-            type="button"
-            className="btn-secondary btn-sm w-full sm:w-auto"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            {file ? 'Ganti Foto' : 'Pilih Foto'}
-          </button>
+            <button
+              type="button"
+              className="btn-secondary btn-sm w-full sm:w-auto"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Ganti Foto
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <input
         ref={fileInputRef}
@@ -449,7 +445,7 @@ export function ScanToolCard({
             Ketuk untuk pilih foto dokumen
           </span>
           <span className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-            Cocok untuk KTP, surat, kwitansi, atau catatan yang difoto miring
+            Cocok untuk tugas, surat, kwitansi, atau catatan yang difoto miring (JPG, PNG, atau WebP)
           </span>
         </button>
       )}
