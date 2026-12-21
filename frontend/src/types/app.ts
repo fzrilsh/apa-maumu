@@ -96,11 +96,6 @@ export type WorkbenchPayload =
       type: 'file-preview';
       msgId: string;
       file: PreviewFilePayload;
-      backToPdf?: boolean;
-    }
-  | {
-      type: 'pdf';
-      msgId: string;
     }
   | {
       type: 'word';

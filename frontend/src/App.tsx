@@ -1865,12 +1865,6 @@ export function App() {
             cvInput={cvInput}
             activeMsg={activeWorkbenchMsg}
             photoState={photoState}
-            onMovePdfPage={handleMovePdfPage}
-            onReorderPdfIndex={handleReorderPdfToIndex}
-            onRotatePdfPage={handleRotatePdfPage}
-            onDuplicatePdfPage={handleDuplicatePdfPage}
-            onRemovePdfPage={handleRemovePdfPage}
-            onOpenWorkbench={setWorkbench}
             onClose={() => setWorkbench(null)}
           />
         </main>

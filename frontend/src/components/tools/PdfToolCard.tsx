@@ -392,8 +392,7 @@ export function PdfToolCard({
                 onOpenWorkbench({
                   type: 'file-preview',
                   msgId: msg.id,
-                  file,
-                  backToPdf: true
+                  file
                 })
               }
             />

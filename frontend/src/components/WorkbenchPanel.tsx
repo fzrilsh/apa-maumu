@@ -3,7 +3,6 @@ import type { CvInputPayload, PdfPageItem } from '../types/tools';
 import type { ToolCardMessage, WorkbenchPayload } from '../types/app';
 import { formatBytesCompact } from '../lib/toolRegistry';
 import { FullFilePreview } from './FileThumbnail';
-import { PdfReorderList } from './tools/PdfReorderList';
 import type { PasPhotoState } from './tools/PasPhotoToolCard';
 
 interface WorkbenchPanelProps {
@@ -13,12 +12,6 @@ interface WorkbenchPanelProps {
   cvInput: CvInputPayload;
   activeMsg?: ToolCardMessage;
   photoState: PasPhotoState;
-  onMovePdfPage?: (pageId: string, direction: 'up' | 'down') => void;
-  onReorderPdfIndex: (pageId: string, targetIndex: number) => void;
-  onRotatePdfPage?: (pageId: string) => void;
-  onDuplicatePdfPage?: (pageId: string) => void;
-  onRemovePdfPage?: (pageId: string) => void;
-  onOpenWorkbench: (payload: WorkbenchPayload) => void;
   onClose: () => void;
 }
 
@@ -29,11 +22,6 @@ export function WorkbenchPanel({
   cvInput,
   activeMsg,
   photoState,
-  onReorderPdfIndex,
-  onRotatePdfPage,
-  onDuplicatePdfPage,
-  onRemovePdfPage,
-  onOpenWorkbench,
   onClose
 }: WorkbenchPanelProps) {
   const sheetDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -83,9 +71,6 @@ export function WorkbenchPanel({
   if (workbench?.type === 'file-preview') {
     title = 'Pratinjau File';
     subtitle = workbench.file.name;
-  } else if (workbench?.type === 'pdf') {
-    title = 'Urutkan Halaman PDF';
-    subtitle = 'Geser atau pakai tombol panah';
   } else if (workbench?.type === 'word') {
     title = 'Tampilan Margin Word';
     subtitle = `${workbench.config.label} (${workbench.config.paper})`;
@@ -123,46 +108,6 @@ export function WorkbenchPanel({
               {formatBytesCompact(f.sizeBytes)}
             </span>
           </div>
-          {workbench.backToPdf && (
-            <button
-              type="button"
-              className="btn-secondary w-full"
-              onClick={() =>
-                onOpenWorkbench({ type: 'pdf', msgId: workbench.msgId })
-              }
-            >
-              Kembali ke Urutan Halaman
-            </button>
-          )}
-        </div>
-      );
-    }
-
-    if (workbench.type === 'pdf') {
-      return (
-        <div>
-          <p
-            className="text-xs mb-3 leading-relaxed"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
-            Ketuk pratinjau halaman untuk memperbesar, putar, duplikat, atau
-            geser untuk mengatur urutan.
-          </p>
-          <PdfReorderList
-            pages={pdfPages}
-            onReorderToIndex={onReorderPdfIndex}
-            onRotate={onRotatePdfPage}
-            onDuplicate={onDuplicatePdfPage}
-            onRemove={onRemovePdfPage}
-            onPreview={(file) =>
-              onOpenWorkbench({
-                type: 'file-preview',
-                msgId: workbench.msgId,
-                file,
-                backToPdf: true
-              })
-            }
-          />
         </div>
       );
     }
