@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CompressLevel, QuotaSnapshot } from '../../types/tools';
 import type { ToolCardMessage, WorkbenchPayload } from '../../types/app';
 import { ApiError, authorizeQuota } from '../../lib/api';
@@ -54,27 +54,41 @@ export function CompressToolCard({
 }: CompressToolCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const lastAutoRunSeqRef = useRef<number>(0);
 
-  const file = compressState.file;
+  const file = msg.initialFile || compressState.file;
   const compressMode = compressState.mode || 'preset';
   const targetKb = compressState.targetKb ?? 200;
   const isPdf =
     file?.type === 'application/pdf' ||
     file?.name.toLowerCase().endsWith('.pdf');
 
-  const handleCompress = async () => {
-    if (!file) {
+  const handleCompress = async (override?: {
+    file?: File;
+    level?: CompressLevel;
+    mode?: 'preset' | 'target';
+    targetKb?: number;
+  }) => {
+    const effFile = override?.file ?? file;
+    const effLevel = override?.level ?? compressState.level;
+    const effMode = override?.mode ?? compressMode;
+    const effTargetKb = override?.targetKb ?? targetKb;
+    const effIsPdf =
+      effFile?.type === 'application/pdf' ||
+      effFile?.name.toLowerCase().endsWith('.pdf');
+
+    if (!effFile) {
       setLocalError('Pilih foto atau dokumen PDF dulu ya sebelum dikecilkan.');
       return;
     }
     const targetMaxBytes =
-      compressMode === 'target' ? Math.max(20, targetKb) * 1024 : undefined;
+      effMode === 'target' ? Math.max(20, effTargetKb) * 1024 : undefined;
     setLocalError(null);
 
     onUpdateMessage(msg.id, (prev) => ({
       ...prev,
       status: 'loading',
-      loadingLabel: isPdf
+      loadingLabel: effIsPdf
         ? 'Lagi mengecilkan dokumen PDF kamu...'
         : 'Lagi mengecilkan ukuran gambar kamu...',
       errorMessage: undefined
@@ -82,16 +96,16 @@ export function CompressToolCard({
 
     try {
       let token: string | undefined;
-      if (!isPdf) {
+      if (!effIsPdf) {
         const authRes = await authorizeQuota({
           tool: 'compress',
-          size_bytes: file.size
+          size_bytes: effFile.size
         }).catch(async (err) => {
           if (err instanceof ApiError && err.turnstileRequired) {
             token = await onRequestTurnstile();
             return authorizeQuota({
               tool: 'compress',
-              size_bytes: file.size,
+              size_bytes: effFile.size,
               turnstile_token: token
             });
           }
@@ -102,21 +116,11 @@ export function CompressToolCard({
 
       let res;
       try {
-        res = await compressFile(
-          file,
-          compressState.level,
-          token,
-          targetMaxBytes
-        );
+        res = await compressFile(effFile, effLevel, token, targetMaxBytes);
       } catch (err) {
         if (err instanceof ApiError && err.turnstileRequired) {
           token = await onRequestTurnstile();
-          res = await compressFile(
-            file,
-            compressState.level,
-            token,
-            targetMaxBytes
-          );
+          res = await compressFile(effFile, effLevel, token, targetMaxBytes);
         } else {
           throw err;
         }
@@ -164,6 +168,27 @@ export function CompressToolCard({
       }));
     }
   };
+
+  useEffect(() => {
+    const seq = msg.autoRunSeq || 0;
+    const p = msg.toolParams;
+    const effFile = msg.initialFile || compressState.file;
+    if (!seq || !effFile || lastAutoRunSeqRef.current === seq) return;
+    lastAutoRunSeqRef.current = seq;
+    const nextLevel = p?.compress_level || compressState.level;
+    const nextMode =
+      p?.compress_target_kb && p.compress_target_kb > 0
+        ? 'target'
+        : compressState.mode || 'preset';
+    const nextTargetKb = p?.compress_target_kb ?? compressState.targetKb ?? 200;
+    void handleCompress({
+      file: effFile,
+      level: nextLevel,
+      mode: nextMode,
+      targetKb: nextTargetKb
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msg.autoRunSeq, msg.initialFile, compressState.file]);
 
   return (
     <article className="tool-card" data-msg-card={msg.id}>
@@ -382,7 +407,7 @@ export function CompressToolCard({
           type="button"
           className="btn-primary w-full sm:w-auto"
           disabled={msg.status === 'loading'}
-          onClick={handleCompress}
+          onClick={() => void handleCompress()}
         >
           Kecilin Sekarang
         </button>
@@ -391,7 +416,7 @@ export function CompressToolCard({
       <ResultCard
         msg={msg}
         onDeleteNow={onDeleteResult}
-        onRetry={handleCompress}
+        onRetry={() => void handleCompress()}
         onAnnounce={onAnnounce}
       />
     </article>

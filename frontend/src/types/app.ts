@@ -2,6 +2,7 @@ import type {
   CvBuildResult,
   PdfPageItem,
   PdfSubMode,
+  RouteSuggestedParams,
   ToolId,
   WordFormatConfig
 } from './tools';
@@ -49,6 +50,8 @@ export interface ToolCardMessage {
   toolId: ToolId;
   pdfSubMode?: PdfSubMode;
   initialFile?: File;
+  toolParams?: RouteSuggestedParams;
+  autoRunSeq?: number;
   status: 'ready' | 'loading' | 'done' | 'error' | 'expired';
   loadingLabel: string;
   loadingPct?: number;

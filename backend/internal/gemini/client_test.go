@@ -378,6 +378,29 @@ func TestGeminiSuratTableAndExpandedRouteModes(t *testing.T) {
 	if err != nil || suratRouteOut.SuggestedTool != "surat" || suratRouteOut.SuggestedSubMode != "" {
 		t.Fatalf("expected surat with empty sub-mode, got %+v err=%v", suratRouteOut, err)
 	}
+
+	// Route suggested_params extracts and clamps tool parameters safely and checks no empty enum values in schema
+	paramsObj := props["suggested_params"].(map[string]any)["properties"].(map[string]any)
+	for fieldName, rawDef := range paramsObj {
+		defMap := rawDef.(map[string]any)
+		if rawEnum, ok := defMap["enum"].([]string); ok {
+			for i, ev := range rawEnum {
+				if strings.TrimSpace(ev) == "" {
+					t.Fatalf("expected non-empty enum value for suggested_params.%s[%d], got %v", fieldName, i, rawEnum)
+				}
+			}
+		}
+	}
+	qrRouteOut, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"text":"{\"in_scope\":true,\"reply\":\"QR Code untuk tautanmu sudah dibuat.\",\"suggested_tool\":\"qr\",\"suggested_sub_mode\":\"none\",\"suggested_params\":{\"qr_mode\":\"url\",\"qr_content\":\"https://fazrilsh.com\",\"qr_color\":\"none\",\"compress_target_kb\":200}}"}]}}]}`))
+	if err != nil || qrRouteOut.SuggestedParams == nil {
+		t.Fatalf("expected suggested_params on qr route, got %+v err=%v", qrRouteOut, err)
+	}
+	if qrRouteOut.SuggestedParams.QrMode != "url" || qrRouteOut.SuggestedParams.QrContent != "https://fazrilsh.com" {
+		t.Fatalf("unexpected qr params: %+v", qrRouteOut.SuggestedParams)
+	}
+	if qrRouteOut.SuggestedParams.QrColor != "" || qrRouteOut.SuggestedParams.CompressTargetKb != 0 {
+		t.Fatalf("expected 'none' enums normalized to '' and cross-tool fields stripped, got %+v", qrRouteOut.SuggestedParams)
+	}
 	// Non-pdf tool clears invalid/stray sub-mode
 	nonPdfOut, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"text":"{\"in_scope\":true,\"reply\":\"Scan dokumenmu lewat /scan.\",\"suggested_tool\":\"scan\",\"suggested_sub_mode\":\"kunci\"}"}]}}]}`))
 	if err != nil || nonPdfOut.SuggestedTool != "scan" || nonPdfOut.SuggestedSubMode != "" {

@@ -111,6 +111,7 @@ export function PdfToolCard({
   const [subsetRange, setSubsetRange] = useState('');
   const [normalizeToA4, setNormalizeToA4] = useState(true);
   const [showOptions, setShowOptions] = useState(false);
+  const lastAutoRunSeqRef = useRef<number>(0);
 
   useEffect(() => {
     if (msg.pdfSubMode) {
@@ -175,13 +176,17 @@ export function PdfToolCard({
     onAnnounce('Halaman kosong ditambahkan.');
   };
 
-  const handleBuildPdf = async () => {
-    if (pages.length === 0) return;
+  const handleBuildPdf = async (
+    overridePages?: PdfPageItem[],
+    overrideOutputName?: string
+  ) => {
+    const effPages = overridePages ?? pages;
+    if (effPages.length === 0) return;
 
     let selectedPages: PdfPageItem[];
     try {
-      const indices = parsePageRange(subsetRange, pages.length);
-      selectedPages = indices.map((idx) => pages[idx]);
+      const indices = parsePageRange(subsetRange, effPages.length);
+      selectedPages = indices.map((idx) => effPages[idx]);
     } catch (err) {
       onUpdateMessage(msg.id, (prev) => ({
         ...prev,
@@ -223,8 +228,9 @@ export function PdfToolCard({
         onQuotaUpdated(authRes.quota);
       }
 
-      const rawOut = outputName.trim()
-        ? outputName.trim()
+      const rawNameSource = (overrideOutputName ?? outputName).trim();
+      const rawOut = rawNameSource
+        ? rawNameSource
         : `hasil-${selectedPages.length}-halaman.pdf`;
       const finalName = rawOut.toLowerCase().endsWith('.pdf')
         ? rawOut
@@ -267,6 +273,27 @@ export function PdfToolCard({
       }));
     }
   };
+
+  useEffect(() => {
+    const p = msg.toolParams;
+    const seq = msg.autoRunSeq || 0;
+    const nextOutName = p?.pdf_output_name?.trim()
+      ? p.pdf_output_name.trim()
+      : outputName;
+    if (p?.pdf_output_name?.trim()) {
+      setOutputName(nextOutName);
+    }
+    if (
+      seq > 0 &&
+      lastAutoRunSeqRef.current !== seq &&
+      subMode === 'gabung' &&
+      pages.length > 0
+    ) {
+      lastAutoRunSeqRef.current = seq;
+      void handleBuildPdf(pages, nextOutName);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msg.autoRunSeq, msg.toolParams, subMode, pages.length]);
 
   return (
     <article className="tool-card" data-msg-card={msg.id}>
@@ -537,7 +564,7 @@ export function PdfToolCard({
               type="button"
               className="btn-primary w-full sm:w-auto sm:ml-auto whitespace-nowrap"
               disabled={pages.length === 0 || importing || msg.status === 'loading'}
-              onClick={handleBuildPdf}
+              onClick={() => void handleBuildPdf()}
             >
               {pages.length > 0
                 ? `Simpan PDF (${formatBytesCompact(totalBytes)})`
@@ -548,7 +575,7 @@ export function PdfToolCard({
           <ResultCard
             msg={msg}
             onDeleteNow={onDeleteResult}
-            onRetry={handleBuildPdf}
+            onRetry={() => void handleBuildPdf()}
             onChainAction={onChainAction}
             onAnnounce={onAnnounce}
           />

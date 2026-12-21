@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type {
   PasPhotoBgColor,
   PasPhotoRatio,
@@ -48,9 +48,18 @@ export function PasPhotoToolCard({
   onPickPhotoFile
 }: PasPhotoToolCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastAutoRunSeqRef = useRef<number>(0);
 
-  const handleRunPasPhoto = async () => {
-    if (!photoState.file) {
+  const handleRunPasPhoto = async (override?: {
+    file?: File;
+    ratio?: PasPhotoRatio;
+    bgColor?: PasPhotoBgColor;
+  }) => {
+    const effFile = override?.file ?? msg.initialFile ?? photoState.file;
+    const effRatio = override?.ratio ?? photoState.ratio;
+    const effBgColor = override?.bgColor ?? photoState.bgColor;
+
+    if (!effFile) {
       onUpdateMessage(msg.id, (prev) => ({
         ...prev,
         status: 'error',
@@ -62,7 +71,7 @@ export function PasPhotoToolCard({
     onUpdateMessage(msg.id, (prev) => ({
       ...prev,
       status: 'loading',
-      loadingLabel: `Lagi ganti latar dan memotong pas foto ${photoState.ratio} cm...`,
+      loadingLabel: `Lagi ganti latar dan memotong pas foto ${effRatio} cm...`,
       loadingPct: 5,
       errorMessage: undefined
     }));
@@ -70,13 +79,13 @@ export function PasPhotoToolCard({
     try {
       const authRes = await authorizeQuota({
         tool: 'pas-photo',
-        size_bytes: photoState.file.size
+        size_bytes: effFile.size
       }).catch(async (err) => {
         if (err instanceof ApiError && err.turnstileRequired) {
           const token = await onRequestTurnstile();
           return authorizeQuota({
             tool: 'pas-photo',
-            size_bytes: photoState.file!.size,
+            size_bytes: effFile.size,
             turnstile_token: token
           });
         }
@@ -85,9 +94,9 @@ export function PasPhotoToolCard({
       onQuotaUpdated(authRes.quota);
 
       const res = await processPasPhoto({
-        file: photoState.file,
-        ratio: photoState.ratio,
-        bgColor: photoState.bgColor,
+        file: effFile,
+        ratio: effRatio,
+        bgColor: effBgColor,
         onProgress: (pct, statusLabel) => {
           onUpdateMessage(msg.id, (prev) => ({
             ...prev,
@@ -97,20 +106,20 @@ export function PasPhotoToolCard({
         }
       });
 
-      const bgLabel = photoState.bgColor === '#DB1514' ? 'Merah' : 'Biru';
+      const bgLabel = effBgColor === '#DB1514' ? 'Merah' : 'Biru';
       onUpdateMessage(msg.id, (prev) => ({
         ...prev,
         status: 'done',
         result: {
           fileName: res.fileName,
-          meta: `Ukuran ${photoState.ratio} cm (${res.widthPx}x${res.heightPx} px), latar ${bgLabel} (${formatBytesCompact(res.sizeBytes)})`,
+          meta: `Ukuran ${effRatio} cm (${res.widthPx}x${res.heightPx} px), latar ${bgLabel} (${formatBytesCompact(res.sizeBytes)})`,
           primaryBlob: res.blob,
           primaryLabel: 'Foto',
           previewImageUrl: res.dataUrl,
           ttlSeconds: 60
         }
       }));
-      onAnnounce(`Berhasil! Pas foto ${photoState.ratio} siap disimpan.`);
+      onAnnounce(`Berhasil! Pas foto ${effRatio} siap disimpan.`);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'VPN_OR_TOR_BLOCKED') {
         onVpnBlocked(err.message);
@@ -123,6 +132,27 @@ export function PasPhotoToolCard({
       }));
     }
   };
+
+  useEffect(() => {
+    const seq = msg.autoRunSeq || 0;
+    const p = msg.toolParams;
+    const effFile = msg.initialFile || photoState.file;
+    if (!seq || !effFile || lastAutoRunSeqRef.current === seq) return;
+    lastAutoRunSeqRef.current = seq;
+    const nextRatio = p?.photo_ratio || photoState.ratio;
+    const nextBg: PasPhotoBgColor =
+      p?.photo_bg === 'biru'
+        ? '#0090FF'
+        : p?.photo_bg === 'merah'
+          ? '#DB1514'
+          : photoState.bgColor;
+    void handleRunPasPhoto({
+      file: effFile,
+      ratio: nextRatio,
+      bgColor: nextBg
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msg.autoRunSeq, msg.initialFile, photoState.file]);
 
   return (
     <article className="tool-card" data-msg-card={msg.id}>
@@ -272,7 +302,7 @@ export function PasPhotoToolCard({
               type="button"
               className="btn-primary w-full sm:flex-1"
               disabled={msg.status === 'loading'}
-              onClick={handleRunPasPhoto}
+              onClick={() => void handleRunPasPhoto()}
             >
               Proses Pas Foto
             </button>
@@ -283,7 +313,7 @@ export function PasPhotoToolCard({
       <ResultCard
         msg={msg}
         onDeleteNow={onDeleteResult}
-        onRetry={handleRunPasPhoto}
+        onRetry={() => void handleRunPasPhoto()}
         onAnnounce={onAnnounce}
       />
     </article>

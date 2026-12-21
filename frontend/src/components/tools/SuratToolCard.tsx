@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent
@@ -104,6 +105,7 @@ export function SuratToolCard({
     undefined
   );
   const [localError, setLocalError] = useState<string | null>(null);
+  const lastAutoRunSeqRef = useRef<number>(0);
 
   const activePreset =
     SURAT_PRESETS.find((p) => p.id === suratType) || SURAT_PRESETS[0];
@@ -191,12 +193,17 @@ export function SuratToolCard({
     onAnnounce('Coretan tanda tangan dihapus.');
   };
 
-  const handleBuildSurat = async () => {
-    if (
-      !namaPengirim.trim() ||
-      !tujuanNama.trim() ||
-      !intiKeperluan.trim()
-    ) {
+  const handleBuildSurat = async (override?: Partial<SuratInputPayload>) => {
+    const effSuratType = override?.suratType ?? suratType;
+    const effSender = (override?.namaPengirim ?? namaPengirim).trim();
+    const effSenderRole = (override?.jabatanPengirim ?? jabatanPengirim).trim();
+    const effRecipient = (override?.tujuanNama ?? tujuanNama).trim();
+    const effRecipientInst = (override?.tujuanInstansi ?? tujuanInstansi).trim();
+    const effDate = (override?.kotaTanggal ?? kotaTanggal).trim();
+    const effPurpose = (override?.intiKeperluan ?? intiKeperluan).trim();
+    const effMeterai = override?.butuhMeterai ?? butuhMeterai;
+
+    if (!effSender || !effRecipient || !effPurpose) {
       setLocalError(
         'Isi Nama Pengirim, Kepada / Tujuan, dan Inti Keperluan terlebih dahulu ya.'
       );
@@ -205,14 +212,14 @@ export function SuratToolCard({
     setLocalError(null);
 
     const payload: SuratInputPayload = {
-      suratType,
-      namaPengirim: namaPengirim.trim(),
-      jabatanPengirim: jabatanPengirim.trim() || undefined,
-      tujuanNama: tujuanNama.trim(),
-      tujuanInstansi: tujuanInstansi.trim() || undefined,
-      kotaTanggal: kotaTanggal.trim(),
-      intiKeperluan: intiKeperluan.trim(),
-      butuhMeterai
+      suratType: effSuratType,
+      namaPengirim: effSender,
+      jabatanPengirim: effSenderRole || undefined,
+      tujuanNama: effRecipient,
+      tujuanInstansi: effRecipientInst || undefined,
+      kotaTanggal: effDate,
+      intiKeperluan: effPurpose,
+      butuhMeterai: effMeterai
     };
 
     onUpdateMessage(msg.id, (prev) => ({
@@ -270,6 +277,74 @@ export function SuratToolCard({
       }));
     }
   };
+
+  useEffect(() => {
+    const p = msg.toolParams;
+    const seq = msg.autoRunSeq || 0;
+    if (!p && !seq) return;
+
+    const nextType = p?.surat_type || suratType;
+    const nextSender = p?.surat_sender?.trim() ? p.surat_sender : namaPengirim;
+    const nextSenderRole = p?.surat_sender_role?.trim()
+      ? p.surat_sender_role
+      : jabatanPengirim;
+    const nextRecipient = p?.surat_recipient?.trim()
+      ? p.surat_recipient
+      : tujuanNama;
+    const nextRecipientInst = p?.surat_recipient_inst?.trim()
+      ? p.surat_recipient_inst
+      : tujuanInstansi;
+    const nextDate = p?.surat_date?.trim() ? p.surat_date : kotaTanggal;
+    const nextPurpose = p?.surat_purpose?.trim()
+      ? p.surat_purpose
+      : intiKeperluan;
+
+    const nextPreset = SURAT_PRESETS.find((pr) => pr.id === nextType);
+    const nextMeterai =
+      p?.surat_meterai === 'ya'
+        ? true
+        : p?.surat_meterai === 'tidak'
+          ? false
+          : p?.surat_type && !meteraiTouched && nextPreset
+            ? nextPreset.defaultMeterai
+            : butuhMeterai;
+
+    if (p?.surat_type) setSuratType(nextType);
+    if (p?.surat_sender?.trim()) setNamaPengirim(nextSender);
+    if (p?.surat_sender_role?.trim()) setJabatanPengirim(nextSenderRole);
+    if (p?.surat_recipient?.trim()) setTujuanNama(nextRecipient);
+    if (p?.surat_recipient_inst?.trim()) setTujuanInstansi(nextRecipientInst);
+    if (p?.surat_date?.trim()) setKotaTanggal(nextDate);
+    if (p?.surat_purpose?.trim()) setIntiKeperluan(nextPurpose);
+    if (p?.surat_meterai === 'ya' || p?.surat_meterai === 'tidak') {
+      setButuhMeterai(nextMeterai);
+      setMeteraiTouched(true);
+    } else if (p?.surat_type && !meteraiTouched && nextPreset) {
+      setButuhMeterai(nextPreset.defaultMeterai);
+    }
+
+    if (
+      seq > 0 &&
+      lastAutoRunSeqRef.current !== seq &&
+      !disabledByGuard &&
+      nextSender.trim() &&
+      nextRecipient.trim() &&
+      nextPurpose.trim()
+    ) {
+      lastAutoRunSeqRef.current = seq;
+      void handleBuildSurat({
+        suratType: nextType,
+        namaPengirim: nextSender,
+        jabatanPengirim: nextSenderRole,
+        tujuanNama: nextRecipient,
+        tujuanInstansi: nextRecipientInst,
+        kotaTanggal: nextDate,
+        intiKeperluan: nextPurpose,
+        butuhMeterai: nextMeterai
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msg.autoRunSeq, msg.toolParams]);
 
   return (
     <article className="tool-card" data-msg-card={msg.id}>
@@ -498,7 +573,7 @@ export function SuratToolCard({
           type="button"
           className="btn-primary w-full sm:w-auto"
           disabled={msg.status === 'loading' || disabledByGuard}
-          onClick={handleBuildSurat}
+          onClick={() => void handleBuildSurat()}
         >
           Buatkan Surat
         </button>
@@ -507,7 +582,7 @@ export function SuratToolCard({
       <ResultCard
         msg={msg}
         onDeleteNow={onDeleteResult}
-        onRetry={handleBuildSurat}
+        onRetry={() => void handleBuildSurat()}
         onChainAction={onChainAction}
         onAnnounce={onAnnounce}
       />

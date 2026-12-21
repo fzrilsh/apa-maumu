@@ -433,12 +433,48 @@ export interface PdfProtectResult {
 }
 
 // ---------------------------------------------------------------------------
-// Chat API
+// Chat API & Agent Auto-Params
 // ---------------------------------------------------------------------------
+export interface RouteSuggestedParams {
+  qr_mode?: QrMode;
+  qr_content?: string;
+  qr_phone?: string;
+  qr_message?: string;
+  qr_ssid?: string;
+  qr_password?: string;
+  qr_encryption?: 'WPA' | 'WEP' | 'nopass';
+  qr_color?: 'hitam' | 'hijau';
+  compress_level?: CompressLevel;
+  compress_target_kb?: number;
+  word_preset?: WordPresetId;
+  word_raw_text?: string;
+  photo_ratio?: PasPhotoRatio;
+  photo_bg?: 'merah' | 'biru';
+  surat_type?: SuratType;
+  surat_sender?: string;
+  surat_sender_role?: string;
+  surat_recipient?: string;
+  surat_recipient_inst?: string;
+  surat_date?: string;
+  surat_purpose?: string;
+  surat_meterai?: 'ya' | 'tidak';
+  extract_mode?: 'text' | 'table';
+  scan_filter?: ScanFilterMode;
+  berkas_preset?: 'lamaran' | 'beasiswa';
+  berkas_target_kb?: number;
+  pdf_output_name?: string;
+  cv_full_name?: string;
+  cv_role_title?: string;
+  cv_experience?: string;
+  cv_skills?: string;
+}
+
 export interface ChatApiRequest {
   mode: 'route' | 'cv' | 'surat' | 'table';
   message: string;
   locked_tool?: ToolId;
+  has_attachment?: boolean;
+  attachment_names?: string[];
   cv_input?: CvInputPayload;
   surat_input?: SuratInputPayload;
   table_input?: { rawText: string; hint?: string };
@@ -449,6 +485,7 @@ export interface ChatApiResponse {
   reply: string;
   suggested_tool?: ToolId;
   suggested_sub_mode?: PdfSubMode;
+  suggested_params?: RouteSuggestedParams;
   cv_data?: CvStructuredData;
   review_notes?: CvReviewNotes;
   surat_data?: SuratData;

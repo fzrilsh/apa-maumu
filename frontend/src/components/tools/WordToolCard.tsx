@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   QuotaSnapshot,
   WordAlignment,
@@ -39,10 +39,21 @@ export function WordToolCard({
   onAnnounce
 }: WordToolCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | undefined>(initialFile);
+  const effectiveInitialFile = initialFile ?? msg.initialFile;
+  const [selectedFile, setSelectedFile] = useState<File | undefined>(
+    effectiveInitialFile
+  );
   const [rawText, setRawText] = useState('');
   const [showPasteText, setShowPasteText] = useState(false);
   const [config, setConfig] = useState<WordFormatConfig>(WORD_PRESETS.skripsi);
+  const lastAutoRunSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (effectiveInitialFile) {
+      setSelectedFile(effectiveInitialFile);
+      setShowPasteText(false);
+    }
+  }, [effectiveInitialFile]);
 
   const selectPreset = (presetId: WordFormatConfig['presetId']) => {
     const preset = WORD_PRESETS[presetId];
@@ -60,8 +71,16 @@ export function WordToolCard({
     });
   };
 
-  const handleRunWord = async () => {
-    if (!selectedFile && !rawText.trim()) {
+  const handleRunWord = async (override?: {
+    file?: File;
+    rawText?: string;
+    config?: WordFormatConfig;
+  }) => {
+    const effFile = override?.file ?? selectedFile;
+    const effRawText = override?.rawText ?? rawText;
+    const effConfig = override?.config ?? config;
+
+    if (!effFile && !effRawText.trim()) {
       onUpdateMessage(msg.id, (prev) => ({
         ...prev,
         status: 'error',
@@ -74,14 +93,14 @@ export function WordToolCard({
     onUpdateMessage(msg.id, (prev) => ({
       ...prev,
       status: 'loading',
-      loadingLabel: `Lagi ngerapihin dokumen ke format ${config.label}...`,
+      loadingLabel: `Lagi ngerapihin dokumen ke format ${effConfig.label}...`,
       errorMessage: undefined
     }));
 
     try {
-      const sizeBytes = selectedFile
-        ? selectedFile.size
-        : Math.max(1024, new Blob([rawText]).size);
+      const sizeBytes = effFile
+        ? effFile.size
+        : Math.max(1024, new Blob([effRawText]).size);
 
       const authRes = await authorizeQuota({
         tool: 'word',
@@ -100,10 +119,10 @@ export function WordToolCard({
       onQuotaUpdated(authRes.quota);
 
       const res = await formatWordDocument({
-        file: selectedFile,
-        rawText: selectedFile ? undefined : rawText,
-        fileName: selectedFile?.name,
-        config
+        file: effFile,
+        rawText: effFile ? undefined : effRawText,
+        fileName: effFile?.name,
+        config: effConfig
       });
 
       onUpdateMessage(msg.id, (prev) => ({
@@ -132,6 +151,40 @@ export function WordToolCard({
       }));
     }
   };
+
+  useEffect(() => {
+    const p = msg.toolParams;
+    const seq = msg.autoRunSeq || 0;
+    if (!p && !seq) return;
+
+    const nextConfig =
+      p?.word_preset && WORD_PRESETS[p.word_preset]
+        ? WORD_PRESETS[p.word_preset]
+        : config;
+    if (p?.word_preset && WORD_PRESETS[p.word_preset]) {
+      setConfig(nextConfig);
+    }
+    const nextRawText = p?.word_raw_text?.trim() ? p.word_raw_text : rawText;
+    if (p?.word_raw_text?.trim()) {
+      setRawText(p.word_raw_text);
+      setShowPasteText(true);
+    }
+    const effFile = effectiveInitialFile || selectedFile;
+
+    if (
+      seq > 0 &&
+      lastAutoRunSeqRef.current !== seq &&
+      (effFile || nextRawText.trim())
+    ) {
+      lastAutoRunSeqRef.current = seq;
+      void handleRunWord({
+        file: effFile,
+        rawText: nextRawText,
+        config: nextConfig
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msg.autoRunSeq, msg.toolParams, effectiveInitialFile]);
 
   return (
     <article className="tool-card" data-msg-card={msg.id}>
@@ -423,7 +476,7 @@ export function WordToolCard({
           type="button"
           className="btn-primary w-full sm:w-auto"
           disabled={msg.status === 'loading'}
-          onClick={handleRunWord}
+          onClick={() => void handleRunWord()}
         >
           Rapikan Dokumen
         </button>
@@ -432,7 +485,7 @@ export function WordToolCard({
       <ResultCard
         msg={msg}
         onDeleteNow={onDeleteResult}
-        onRetry={handleRunWord}
+        onRetry={() => void handleRunWord()}
         onAnnounce={onAnnounce}
       />
     </article>

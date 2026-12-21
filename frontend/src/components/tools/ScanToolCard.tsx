@@ -95,6 +95,12 @@ export function ScanToolCard({
   }, [effectiveInitialFile]);
 
   useEffect(() => {
+    if (msg.toolParams?.scan_filter) {
+      setFilter(msg.toolParams.scan_filter);
+    }
+  }, [msg.toolParams]);
+
+  useEffect(() => {
     if (!file) {
       setPreviewUrl('');
       return;

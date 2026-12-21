@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type {
   AppStatusResponse,
   CvInputPayload,
@@ -61,6 +61,7 @@ export function CvToolCard({
   onAnnounce
 }: CvToolCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastAutoRunSeqRef = useRef<number>(0);
 
   const disabledByGuard = status.vpn_blocked || status.ai_global_exhausted;
 
@@ -71,10 +72,11 @@ export function CvToolCard({
     onChangeCvInput({ ...cvInput, [key]: val });
   };
 
-  const handleBuildCv = async () => {
-    const hasExisting = Boolean(cvInput.existingCvText?.trim());
+  const handleBuildCv = async (overrideInput?: CvInputPayload) => {
+    const effInput = overrideInput ?? cvInput;
+    const hasExisting = Boolean(effInput.existingCvText?.trim());
     const hasManual = Boolean(
-      cvInput.fullName.trim() && cvInput.rawExperienceText.trim()
+      effInput.fullName.trim() && effInput.rawExperienceText.trim()
     );
 
     if (!hasExisting && !hasManual) {
@@ -97,11 +99,11 @@ export function CvToolCard({
     try {
       let built;
       try {
-        built = await buildCvDocuments(cvInput);
+        built = await buildCvDocuments(effInput);
       } catch (err) {
         if (err instanceof ApiError && err.turnstileRequired) {
           const token = await onRequestTurnstile();
-          built = await buildCvDocuments(cvInput, token);
+          built = await buildCvDocuments(effInput, token);
         } else {
           throw err;
         }
@@ -142,6 +144,25 @@ export function CvToolCard({
       }));
     }
   };
+
+  useEffect(() => {
+    const seq = msg.autoRunSeq || 0;
+    if (!seq || cvUploadState.extracting || disabledByGuard) return;
+    if (lastAutoRunSeqRef.current === seq) return;
+    const ready =
+      Boolean(cvInput.existingCvText?.trim()) ||
+      Boolean(cvInput.fullName.trim() && cvInput.rawExperienceText.trim());
+    if (!ready) return;
+    lastAutoRunSeqRef.current = seq;
+    void handleBuildCv(cvInput);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    msg.autoRunSeq,
+    cvUploadState.extracting,
+    cvInput.existingCvText,
+    cvInput.fullName,
+    cvInput.rawExperienceText
+  ]);
 
   const uploadedFile = cvUploadState.file;
 
@@ -472,7 +493,7 @@ export function CvToolCard({
             cvUploadState.extracting ||
             disabledByGuard
           }
-          onClick={handleBuildCv}
+          onClick={() => void handleBuildCv()}
         >
           Buatkan CV
         </button>
@@ -481,7 +502,7 @@ export function CvToolCard({
       <ResultCard
         msg={msg}
         onDeleteNow={onDeleteResult}
-        onRetry={handleBuildCv}
+        onRetry={() => void handleBuildCv()}
         onAnnounce={onAnnounce}
       />
 

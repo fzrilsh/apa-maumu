@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppStatusResponse, QuotaSnapshot } from '../../types/tools';
 import type { ToolCardMessage, WorkbenchPayload } from '../../types/app';
 import { ApiError, authorizeQuota } from '../../lib/api';
@@ -47,79 +47,15 @@ export function ExtractToolCard({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [convertingTable, setConvertingTable] = useState(false);
+  const lastAutoRunSeqRef = useRef<number>(0);
 
-  const file = extractState.file;
+  const file = msg.initialFile || extractState.file;
 
-  const handleExtract = async () => {
-    if (!file) {
-      setLocalError('Pilih foto catatan, dokumen, atau PDF dulu ya.');
-      return;
-    }
-    setLocalError(null);
-
-    onUpdateMessage(msg.id, (prev) => ({
-      ...prev,
-      status: 'loading',
-      loadingLabel: 'Menyiapkan pembacaan tulisan di file kamu...',
-      loadingPct: 0,
-      errorMessage: undefined
-    }));
-
-    try {
-      const authRes = await authorizeQuota({
-        tool: 'extract',
-        size_bytes: file.size
-      }).catch(async (err) => {
-        if (err instanceof ApiError && err.turnstileRequired) {
-          const token = await onRequestTurnstile();
-          return authorizeQuota({
-            tool: 'extract',
-            size_bytes: file.size,
-            turnstile_token: token
-          });
-        }
-        throw err;
-      });
-      onQuotaUpdated(authRes.quota);
-
-      const res = await extractTextFromFile(file, (pct, statusLabel) => {
-        onUpdateMessage(msg.id, (prev) => ({
-          ...prev,
-          loadingPct: pct,
-          loadingLabel: statusLabel
-        }));
-      });
-
-      onUpdateMessage(msg.id, (prev) => ({
-        ...prev,
-        status: 'done',
-        result: {
-          fileName: res.fileName,
-          meta: 'Tulisan berhasil diambil dan siap disalin',
-          primaryBlob: res.txtBlob,
-          primaryLabel: 'Teks',
-          extractedText: res.text,
-          ttlSeconds: 60
-        }
-      }));
-      onAnnounce('Tulisan dari foto berhasil diambil dan siap disalin.');
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'VPN_OR_TOR_BLOCKED') {
-        onVpnBlocked(err.message);
-      }
-      onUpdateMessage(msg.id, (prev) => ({
-        ...prev,
-        status: 'error',
-        errorMessage:
-          err instanceof Error
-            ? err.message
-            : 'Gagal membaca teks dari foto.'
-      }));
-    }
-  };
-
-  const handleConvertToTable = async () => {
-    const rawText = msg.result?.extractedText?.trim();
+  const handleConvertToTable = async (
+    overrideText?: string,
+    overrideFileName?: string
+  ) => {
+    const rawText = (overrideText ?? msg.result?.extractedText)?.trim();
     if (!rawText) return;
     setLocalError(null);
     setConvertingTable(true);
@@ -127,11 +63,18 @@ export function ExtractToolCard({
     try {
       let tbl;
       try {
-        tbl = await buildTableFromOcrText(rawText, file?.name);
+        tbl = await buildTableFromOcrText(
+          rawText,
+          overrideFileName ?? file?.name
+        );
       } catch (err) {
         if (err instanceof ApiError && err.turnstileRequired) {
           const token = await onRequestTurnstile();
-          tbl = await buildTableFromOcrText(rawText, file?.name, token);
+          tbl = await buildTableFromOcrText(
+            rawText,
+            overrideFileName ?? file?.name,
+            token
+          );
         } else {
           throw err;
         }
@@ -170,6 +113,100 @@ export function ExtractToolCard({
       setConvertingTable(false);
     }
   };
+
+  const handleExtract = async (override?: {
+    file?: File;
+    convertToTable?: boolean;
+  }) => {
+    const effFile = override?.file ?? file;
+    const convertToTable = override?.convertToTable ?? false;
+    if (!effFile) {
+      setLocalError('Pilih foto catatan, dokumen, atau PDF dulu ya.');
+      return;
+    }
+    setLocalError(null);
+
+    onUpdateMessage(msg.id, (prev) => ({
+      ...prev,
+      status: 'loading',
+      loadingLabel: 'Menyiapkan pembacaan tulisan di file kamu...',
+      loadingPct: 0,
+      errorMessage: undefined
+    }));
+
+    try {
+      const authRes = await authorizeQuota({
+        tool: 'extract',
+        size_bytes: effFile.size
+      }).catch(async (err) => {
+        if (err instanceof ApiError && err.turnstileRequired) {
+          const token = await onRequestTurnstile();
+          return authorizeQuota({
+            tool: 'extract',
+            size_bytes: effFile.size,
+            turnstile_token: token
+          });
+        }
+        throw err;
+      });
+      onQuotaUpdated(authRes.quota);
+
+      const res = await extractTextFromFile(effFile, (pct, statusLabel) => {
+        onUpdateMessage(msg.id, (prev) => ({
+          ...prev,
+          loadingPct: pct,
+          loadingLabel: statusLabel
+        }));
+      });
+
+      onUpdateMessage(msg.id, (prev) => ({
+        ...prev,
+        status: 'done',
+        result: {
+          fileName: res.fileName,
+          meta: 'Tulisan berhasil diambil dan siap disalin',
+          primaryBlob: res.txtBlob,
+          primaryLabel: 'Teks',
+          extractedText: res.text,
+          ttlSeconds: 60
+        }
+      }));
+      onAnnounce('Tulisan dari foto berhasil diambil dan siap disalin.');
+
+      if (
+        convertToTable &&
+        res.text.trim() &&
+        !status?.vpn_blocked &&
+        !status?.ai_global_exhausted
+      ) {
+        await handleConvertToTable(res.text, effFile.name);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'VPN_OR_TOR_BLOCKED') {
+        onVpnBlocked(err.message);
+      }
+      onUpdateMessage(msg.id, (prev) => ({
+        ...prev,
+        status: 'error',
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : 'Gagal membaca teks dari foto.'
+      }));
+    }
+  };
+
+  useEffect(() => {
+    const seq = msg.autoRunSeq || 0;
+    const effFile = msg.initialFile || extractState.file;
+    if (!seq || !effFile || lastAutoRunSeqRef.current === seq) return;
+    lastAutoRunSeqRef.current = seq;
+    void handleExtract({
+      file: effFile,
+      convertToTable: msg.toolParams?.extract_mode === 'table'
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msg.autoRunSeq, msg.initialFile, extractState.file]);
 
   return (
     <article className="tool-card" data-msg-card={msg.id}>
@@ -286,7 +323,7 @@ export function ExtractToolCard({
           type="button"
           className="btn-primary w-full sm:w-auto"
           disabled={msg.status === 'loading' || convertingTable}
-          onClick={handleExtract}
+          onClick={() => void handleExtract()}
         >
           Ambil Teks
         </button>
@@ -295,7 +332,7 @@ export function ExtractToolCard({
       <ResultCard
         msg={msg}
         onDeleteNow={onDeleteResult}
-        onRetry={handleExtract}
+        onRetry={() => void handleExtract()}
         onAnnounce={onAnnounce}
       />
     </article>

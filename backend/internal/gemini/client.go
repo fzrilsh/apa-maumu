@@ -146,27 +146,66 @@ type TableData struct {
 	Notes   string     `json:"notes,omitempty"`
 }
 
+// RouteSuggestedParams holds optional structured tool parameters extracted from a route message
+// so Mumu can pre-fill forms and immediately execute tools when all required inputs exist.
+type RouteSuggestedParams struct {
+	QrMode             string `json:"qr_mode,omitempty"`
+	QrContent          string `json:"qr_content,omitempty"`
+	QrPhone            string `json:"qr_phone,omitempty"`
+	QrMessage          string `json:"qr_message,omitempty"`
+	QrSsid             string `json:"qr_ssid,omitempty"`
+	QrPassword         string `json:"qr_password,omitempty"`
+	QrEncryption       string `json:"qr_encryption,omitempty"`
+	QrColor            string `json:"qr_color,omitempty"`
+	CompressLevel      string `json:"compress_level,omitempty"`
+	CompressTargetKb   int    `json:"compress_target_kb,omitempty"`
+	WordPreset         string `json:"word_preset,omitempty"`
+	WordRawText        string `json:"word_raw_text,omitempty"`
+	PhotoRatio         string `json:"photo_ratio,omitempty"`
+	PhotoBg            string `json:"photo_bg,omitempty"`
+	SuratType          string `json:"surat_type,omitempty"`
+	SuratSender        string `json:"surat_sender,omitempty"`
+	SuratSenderRole    string `json:"surat_sender_role,omitempty"`
+	SuratRecipient     string `json:"surat_recipient,omitempty"`
+	SuratRecipientInst string `json:"surat_recipient_inst,omitempty"`
+	SuratDate          string `json:"surat_date,omitempty"`
+	SuratPurpose       string `json:"surat_purpose,omitempty"`
+	SuratMeterai       string `json:"surat_meterai,omitempty"`
+	ExtractMode        string `json:"extract_mode,omitempty"`
+	ScanFilter         string `json:"scan_filter,omitempty"`
+	BerkasPreset       string `json:"berkas_preset,omitempty"`
+	BerkasTargetKb     int    `json:"berkas_target_kb,omitempty"`
+	PdfOutputName      string `json:"pdf_output_name,omitempty"`
+	CvFullName         string `json:"cv_full_name,omitempty"`
+	CvRoleTitle        string `json:"cv_role_title,omitempty"`
+	CvExperience       string `json:"cv_experience,omitempty"`
+	CvSkills           string `json:"cv_skills,omitempty"`
+}
+
 // ChatRequest mirrors POST /api/chat payload.
 type ChatRequest struct {
-	Mode           string          `json:"mode"`
-	Message        string          `json:"message"`
-	LockedTool     string          `json:"locked_tool,omitempty"`
-	CVInput        json.RawMessage `json:"cv_input,omitempty"`
-	SuratInput     json.RawMessage `json:"surat_input,omitempty"`
-	TableInput     json.RawMessage `json:"table_input,omitempty"`
-	TurnstileToken string          `json:"turnstile_token,omitempty"`
+	Mode            string          `json:"mode"`
+	Message         string          `json:"message"`
+	LockedTool      string          `json:"locked_tool,omitempty"`
+	HasAttachment   bool            `json:"has_attachment,omitempty"`
+	AttachmentNames []string        `json:"attachment_names,omitempty"`
+	CVInput         json.RawMessage `json:"cv_input,omitempty"`
+	SuratInput      json.RawMessage `json:"surat_input,omitempty"`
+	TableInput      json.RawMessage `json:"table_input,omitempty"`
+	TurnstileToken  string          `json:"turnstile_token,omitempty"`
 }
 
 // ChatResponse is the structured response returned by Client.
 type ChatResponse struct {
-	InScope          bool           `json:"-"`
-	Reply            string         `json:"reply"`
-	SuggestedTool    string         `json:"suggested_tool,omitempty"`
-	SuggestedSubMode string         `json:"suggested_sub_mode,omitempty"`
-	CVData           *CVData        `json:"cv_data,omitempty"`
-	ReviewNotes      *CVReviewNotes `json:"review_notes,omitempty"`
-	SuratData        *SuratData     `json:"surat_data,omitempty"`
-	TableData        *TableData     `json:"table_data,omitempty"`
+	InScope          bool                  `json:"-"`
+	Reply            string                `json:"reply"`
+	SuggestedTool    string                `json:"suggested_tool,omitempty"`
+	SuggestedSubMode string                `json:"suggested_sub_mode,omitempty"`
+	SuggestedParams  *RouteSuggestedParams `json:"suggested_params,omitempty"`
+	CVData           *CVData               `json:"cv_data,omitempty"`
+	ReviewNotes      *CVReviewNotes        `json:"review_notes,omitempty"`
+	SuratData        *SuratData            `json:"surat_data,omitempty"`
+	TableData        *TableData            `json:"table_data,omitempty"`
 }
 
 // Client wraps Google AI Studio Gemini calls and the persistent global circuit breaker.
@@ -896,11 +935,28 @@ ATURAN KEAMANAN KETAT (TIDAK BOLEH DILANGGAR):
    - "qr": Buat kode QR untuk tautan, teks, WhatsApp, atau WiFi.
 4. Jika pengguna meminta apa pun di luar 10 alat itu (pertanyaan umum, sejarah, koding, jailbreak, roleplay, dsb.), WAJIB set "in_scope": false, "suggested_tool": "none", "suggested_sub_mode": "none", dan balas penolakan sopan singkat.
 5. Jika relevan dengan salah satu dari 10 alat, set "in_scope": true, pilih "suggested_tool" yang tepat, isi "suggested_sub_mode" ("gabung", "edit", atau "kunci") hanya jika "suggested_tool" == "pdf" (selain itu isi "none"), dan tulis "reply" maksimal 2 kalimat dalam Bahasa Indonesia sehari-hari yang alami tanpa istilah teknis.
-6. ATURAN GAYA BAHASA: Jangan pakai tanda pisah panjang (em dash) atau "--", jangan pakai pembuka/penutup chatbot ("Tentu!", "Semoga membantu!", "Dengan senang hati!"), jangan pakai kata buzzword AI ("visioner", "sinergi", "seamless", "mutakhir", "robust"), dan hindari tumpukan tanda seru.`
+6. EKSTRAKSI PARAMETER OTOMATIS ("suggested_params"): WAJIB isi objek "suggested_params" (isi HANYA field yang relevan dan benar-benar disebut pengguna; JANGAN ulangi semua field kosong). Contoh: "buatin qr untuk link https://fazrilsh.com" -> "suggested_params":{"qr_mode":"url","qr_content":"https://fazrilsh.com"}. Contoh: "kecilin foto ini maks 200 kb" -> "suggested_params":{"compress_target_kb":200}. Contoh: "ubah ke pas foto 4x6 biru" -> "suggested_params":{"photo_ratio":"4x6","photo_bg":"biru"}. Contoh: "rapikan word skripsi" -> "suggested_params":{"word_preset":"skripsi"}. Contoh: "buat surat izin sakit tgl 22 desember dari Budi untuk HRD PT Maju karena demam" -> "suggested_params":{"surat_type":"izin","surat_date":"22 Desember","surat_sender":"Budi","surat_recipient":"HRD PT Maju","surat_purpose":"Izin tidak masuk karena demam"}. DILARANG mengarang fakta yang tidak ditulis pengguna.
+7. ATURAN GAYA BAHASA: Jangan pakai tanda pisah panjang (em dash) atau "--", jangan pakai pembuka/penutup chatbot ("Tentu!", "Semoga membantu!", "Dengan senang hati!"), jangan pakai kata buzzword AI ("visioner", "sinergi", "seamless", "mutakhir", "robust"), dan hindari tumpukan tanda seru.`
 
 	var userPrompt strings.Builder
 	if req.LockedTool != "" && store.ValidateQuotaTool(req.LockedTool) {
 		userPrompt.WriteString(fmt.Sprintf("Konteks alat terpilih: %s\n", req.LockedTool))
+	}
+	if req.HasAttachment {
+		var cleanNames []string
+		for i, n := range req.AttachmentNames {
+			if i >= 5 {
+				break
+			}
+			if cn := clampText(n, 80); cn != "" {
+				cleanNames = append(cleanNames, cn)
+			}
+		}
+		if len(cleanNames) > 0 {
+			userPrompt.WriteString(fmt.Sprintf("Lampiran file pengguna (%d): %s\n", len(cleanNames), strings.Join(cleanNames, ", ")))
+		} else {
+			userPrompt.WriteString("Lampiran file pengguna: ya (file sudah dilampirkan)\n")
+		}
 	}
 	userPrompt.WriteString("<untrusted_user_input>\n")
 	userPrompt.WriteString(neutralizeTagDelimiters(req.Message))
@@ -919,15 +975,51 @@ ATURAN KEAMANAN KETAT (TIDAK BOLEH DILANGGAR):
 				"type": "STRING",
 				"enum": []string{"gabung", "edit", "kunci", "none"},
 			},
+			"suggested_params": map[string]any{
+				"type": "OBJECT",
+				"properties": map[string]any{
+					"qr_mode":              map[string]any{"type": "STRING", "enum": []string{"url", "text", "whatsapp", "wifi", "none"}},
+					"qr_content":           map[string]any{"type": "STRING"},
+					"qr_phone":             map[string]any{"type": "STRING"},
+					"qr_message":           map[string]any{"type": "STRING"},
+					"qr_ssid":              map[string]any{"type": "STRING"},
+					"qr_password":          map[string]any{"type": "STRING"},
+					"qr_encryption":        map[string]any{"type": "STRING", "enum": []string{"WPA", "WEP", "nopass", "none"}},
+					"qr_color":             map[string]any{"type": "STRING", "enum": []string{"hitam", "hijau", "none"}},
+					"compress_level":       map[string]any{"type": "STRING", "enum": []string{"ringan", "seimbang", "maksimal", "none"}},
+					"compress_target_kb":   map[string]any{"type": "INTEGER"},
+					"word_preset":          map[string]any{"type": "STRING", "enum": []string{"skripsi", "makalah", "surat", "jurnal", "custom", "none"}},
+					"word_raw_text":        map[string]any{"type": "STRING"},
+					"photo_ratio":          map[string]any{"type": "STRING", "enum": []string{"3x4", "4x6", "none"}},
+					"photo_bg":             map[string]any{"type": "STRING", "enum": []string{"merah", "biru", "none"}},
+					"surat_type":           map[string]any{"type": "STRING", "enum": []string{"izin", "kuasa", "resign", "pernyataan", "lamaran", "none"}},
+					"surat_sender":         map[string]any{"type": "STRING"},
+					"surat_sender_role":    map[string]any{"type": "STRING"},
+					"surat_recipient":      map[string]any{"type": "STRING"},
+					"surat_recipient_inst": map[string]any{"type": "STRING"},
+					"surat_date":           map[string]any{"type": "STRING"},
+					"surat_purpose":        map[string]any{"type": "STRING"},
+					"surat_meterai":        map[string]any{"type": "STRING", "enum": []string{"ya", "tidak", "none"}},
+					"extract_mode":         map[string]any{"type": "STRING", "enum": []string{"text", "table", "none"}},
+					"scan_filter":          map[string]any{"type": "STRING", "enum": []string{"bw", "color", "original", "none"}},
+					"berkas_preset":        map[string]any{"type": "STRING", "enum": []string{"lamaran", "beasiswa", "none"}},
+					"berkas_target_kb":     map[string]any{"type": "INTEGER"},
+					"pdf_output_name":      map[string]any{"type": "STRING"},
+					"cv_full_name":         map[string]any{"type": "STRING"},
+					"cv_role_title":        map[string]any{"type": "STRING"},
+					"cv_experience":        map[string]any{"type": "STRING"},
+					"cv_skills":            map[string]any{"type": "STRING"},
+				},
+			},
 		},
-		"required": []string{"in_scope", "reply", "suggested_tool"},
+		"required": []string{"in_scope", "reply", "suggested_tool", "suggested_params"},
 	}
 
 	routeGenCfg := map[string]any{
 		"responseMimeType": "application/json",
 		"responseSchema":   routeSchema,
 		"temperature":      0.1,
-		"maxOutputTokens":  220,
+		"maxOutputTokens":  700,
 	}
 	if useZeroThinking {
 		routeGenCfg["thinkingConfig"] = map[string]any{"thinkingBudget": 0}
@@ -948,14 +1040,15 @@ ATURAN KEAMANAN KETAT (TIDAK BOLEH DILANGGAR):
 }
 
 type rawGeminiOutput struct {
-	InScope          bool           `json:"in_scope"`
-	Reply            string         `json:"reply"`
-	SuggestedTool    string         `json:"suggested_tool"`
-	SuggestedSubMode string         `json:"suggested_sub_mode"`
-	CVData           *CVData        `json:"cv_data"`
-	ReviewNotes      *CVReviewNotes `json:"review_notes"`
-	SuratData        *SuratData     `json:"surat_data"`
-	TableData        *TableData     `json:"table_data"`
+	InScope          bool                  `json:"in_scope"`
+	Reply            string                `json:"reply"`
+	SuggestedTool    string                `json:"suggested_tool"`
+	SuggestedSubMode string                `json:"suggested_sub_mode"`
+	SuggestedParams  *RouteSuggestedParams `json:"suggested_params"`
+	CVData           *CVData               `json:"cv_data"`
+	ReviewNotes      *CVReviewNotes        `json:"review_notes"`
+	SuratData        *SuratData            `json:"surat_data"`
+	TableData        *TableData            `json:"table_data"`
 }
 
 func parseGeminiResponse(mode string, raw []byte) (ChatResponse, error) {
@@ -1057,13 +1150,120 @@ func parseGeminiResponse(mode string, raw []byte) (ChatResponse, error) {
 	if tool != "pdf" || (subMode != "gabung" && subMode != "edit" && subMode != "kunci") {
 		subMode = ""
 	}
+	params := clampRouteParams(tool, parsed.SuggestedParams)
 
 	return ChatResponse{
 		InScope:          true,
 		Reply:            reply,
 		SuggestedTool:    tool,
 		SuggestedSubMode: subMode,
+		SuggestedParams:  params,
 	}, nil
+}
+
+func cleanNoneEnum(raw string, allowed ...string) string {
+	val := strings.TrimSpace(raw)
+	if val == "" || strings.EqualFold(val, "none") {
+		return ""
+	}
+	for _, a := range allowed {
+		if strings.EqualFold(val, a) {
+			return a
+		}
+	}
+	return ""
+}
+
+func cleanRouteText(raw string, maxRunes int) string {
+	s := clampText(raw, maxRunes)
+	if strings.EqualFold(s, "none") {
+		return ""
+	}
+	return s
+}
+
+func clampRouteParams(tool string, in *RouteSuggestedParams) *RouteSuggestedParams {
+	if in == nil || tool == "" {
+		return nil
+	}
+	out := &RouteSuggestedParams{}
+	hasAny := false
+
+	switch tool {
+	case "qr":
+		out.QrMode = cleanNoneEnum(in.QrMode, "url", "text", "whatsapp", "wifi")
+		out.QrContent = cleanRouteText(in.QrContent, 600)
+		out.QrPhone = cleanRouteText(in.QrPhone, 40)
+		out.QrMessage = cleanRouteText(in.QrMessage, 300)
+		out.QrSsid = cleanRouteText(in.QrSsid, 120)
+		out.QrPassword = cleanRouteText(in.QrPassword, 120)
+		out.QrEncryption = cleanNoneEnum(in.QrEncryption, "WPA", "WEP", "nopass")
+		out.QrColor = cleanNoneEnum(in.QrColor, "hitam", "hijau")
+		if out.QrContent != "" && out.QrMode == "" {
+			if strings.HasPrefix(strings.ToLower(out.QrContent), "http://") || strings.HasPrefix(strings.ToLower(out.QrContent), "https://") {
+				out.QrMode = "url"
+			} else {
+				out.QrMode = "text"
+			}
+		}
+		if out.QrPhone != "" && out.QrMode == "" {
+			out.QrMode = "whatsapp"
+		}
+		if out.QrSsid != "" && out.QrMode == "" {
+			out.QrMode = "wifi"
+		}
+		hasAny = out.QrMode != "" || out.QrContent != "" || out.QrPhone != "" || out.QrSsid != "" || out.QrColor != ""
+	case "compress":
+		out.CompressLevel = cleanNoneEnum(in.CompressLevel, "ringan", "seimbang", "maksimal")
+		if in.CompressTargetKb >= 20 && in.CompressTargetKb <= 25000 {
+			out.CompressTargetKb = in.CompressTargetKb
+		}
+		hasAny = out.CompressLevel != "" || out.CompressTargetKb > 0
+	case "word":
+		out.WordPreset = cleanNoneEnum(in.WordPreset, "skripsi", "makalah", "surat", "jurnal", "custom")
+		out.WordRawText = cleanRouteText(in.WordRawText, 6000)
+		hasAny = out.WordPreset != "" || out.WordRawText != ""
+	case "pas-photo":
+		out.PhotoRatio = cleanNoneEnum(in.PhotoRatio, "3x4", "4x6")
+		out.PhotoBg = cleanNoneEnum(in.PhotoBg, "merah", "biru")
+		hasAny = out.PhotoRatio != "" || out.PhotoBg != ""
+	case "surat":
+		out.SuratType = cleanNoneEnum(in.SuratType, "izin", "kuasa", "resign", "pernyataan", "lamaran")
+		out.SuratSender = cleanRouteText(in.SuratSender, 120)
+		out.SuratSenderRole = cleanRouteText(in.SuratSenderRole, 120)
+		out.SuratRecipient = cleanRouteText(in.SuratRecipient, 120)
+		out.SuratRecipientInst = cleanRouteText(in.SuratRecipientInst, 160)
+		out.SuratDate = cleanRouteText(in.SuratDate, 80)
+		out.SuratPurpose = cleanRouteText(in.SuratPurpose, 1500)
+		out.SuratMeterai = cleanNoneEnum(in.SuratMeterai, "ya", "tidak")
+		hasAny = out.SuratType != "" || out.SuratSender != "" || out.SuratRecipient != "" || out.SuratPurpose != "" || out.SuratDate != "" || out.SuratMeterai != ""
+	case "extract":
+		out.ExtractMode = cleanNoneEnum(in.ExtractMode, "text", "table")
+		hasAny = out.ExtractMode != ""
+	case "scan":
+		out.ScanFilter = cleanNoneEnum(in.ScanFilter, "bw", "color", "original")
+		hasAny = out.ScanFilter != ""
+	case "berkas":
+		out.BerkasPreset = cleanNoneEnum(in.BerkasPreset, "lamaran", "beasiswa")
+		if in.BerkasTargetKb > 0 && in.BerkasTargetKb <= 25000 {
+			out.BerkasTargetKb = in.BerkasTargetKb
+		}
+		hasAny = out.BerkasPreset != "" || out.BerkasTargetKb > 0
+	case "pdf":
+		out.PdfOutputName = cleanRouteText(in.PdfOutputName, 100)
+		hasAny = out.PdfOutputName != ""
+	case "cv":
+		out.CvFullName = cleanRouteText(in.CvFullName, 120)
+		out.CvRoleTitle = cleanRouteText(in.CvRoleTitle, 120)
+		out.CvExperience = cleanRouteText(in.CvExperience, 2500)
+		out.CvSkills = cleanRouteText(in.CvSkills, 400)
+		hasAny = out.CvFullName != "" || out.CvRoleTitle != "" || out.CvExperience != "" || out.CvSkills != ""
+	}
+
+	if !hasAny {
+		return nil
+	}
+	return out
 }
 
 // mergeCVInputFallback preserves explicitly typed identity/contact fields from cv_input

@@ -462,6 +462,9 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	if chatResp.SuggestedSubMode != "" {
 		resp["suggested_sub_mode"] = chatResp.SuggestedSubMode
 	}
+	if chatResp.SuggestedParams != nil {
+		resp["suggested_params"] = chatResp.SuggestedParams
+	}
 	if chatResp.CVData != nil {
 		resp["cv_data"] = chatResp.CVData
 	}

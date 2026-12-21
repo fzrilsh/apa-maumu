@@ -127,6 +127,21 @@ export function BerkasToolCard({
     });
   }, [effectiveInitialFile]);
 
+  useEffect(() => {
+    const p = msg.toolParams;
+    if (!p) return;
+    if (p.berkas_preset && p.berkas_preset !== preset) {
+      switchPreset(p.berkas_preset);
+    }
+    if (p.berkas_target_kb && p.berkas_target_kb > 0) {
+      const kb = p.berkas_target_kb;
+      if (kb <= 1024) setTargetSizeId('1mb');
+      else if (kb <= 2048) setTargetSizeId('2mb');
+      else setTargetSizeId('5mb');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msg.toolParams]);
+
   const switchPreset = (nextPreset: BerkasPresetId) => {
     if (nextPreset === preset) return;
     setPreset(nextPreset);

@@ -426,7 +426,7 @@ func TestProtectPDFEndpointAndSuratTableChatModes(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"candidates": []map[string]any{
 					{"content": map[string]any{"parts": []map[string]string{
-						{"text": `{"in_scope":true,"reply":"Buka editor PDF lewat /pdf edit ya.","suggested_tool":"pdf","suggested_sub_mode":"edit"}`},
+						{"text": `{"in_scope":true,"reply":"Buka editor PDF lewat /pdf edit ya.","suggested_tool":"pdf","suggested_sub_mode":"edit","suggested_params":{"pdf_output_name":"berkas-edit"}}`},
 					}}},
 				},
 			})

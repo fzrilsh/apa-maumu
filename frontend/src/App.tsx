@@ -13,6 +13,7 @@ import type {
   PdfRotation,
   PdfSubMode,
   QuotaSnapshot,
+  RouteSuggestedParams,
   ToolId
 } from './types/tools';
 import type {
@@ -34,6 +35,10 @@ import {
   getToolBlockReason,
   getToolById
 } from './lib/toolRegistry';
+import {
+  canAutoExecuteTool,
+  mergePromptParamsFallback
+} from './lib/promptParams';
 import {
   createTrackedObjectUrl,
   revokeAllTrackedObjectUrls,
@@ -161,6 +166,7 @@ export function App() {
   const turnstileResolverRef = useRef<((token?: string) => void) | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatRequestSeqRef = useRef(0);
+  const autoRunSeqRef = useRef(1);
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
 
@@ -414,7 +420,13 @@ export function App() {
   );
 
   const spawnToolCard = useCallback(
-    (toolId: ToolId, pdfSubMode?: PdfSubMode, initialFile?: File) => {
+    (
+      toolId: ToolId,
+      pdfSubMode?: PdfSubMode,
+      initialFile?: File,
+      toolParams?: RouteSuggestedParams,
+      autoRunSeq?: number
+    ) => {
       const id = nextId('tool');
       setMessages((prev) => [
         ...prev,
@@ -424,6 +436,8 @@ export function App() {
           toolId,
           pdfSubMode,
           initialFile,
+          toolParams,
+          autoRunSeq,
           status: 'ready',
           loadingLabel: '',
           result: null
@@ -440,7 +454,9 @@ export function App() {
       toolId: ToolId,
       spawnUserLine = true,
       pdfSubMode?: PdfSubMode,
-      initialFile?: File
+      initialFile?: File,
+      toolParams?: RouteSuggestedParams,
+      autoRunSeq?: number
     ) => {
       const tool = getToolById(toolId);
       const reason = getToolBlockReason(tool, status);
@@ -478,7 +494,13 @@ export function App() {
           appendUserMessage(`${tool.cmd} ${tool.name}`);
         }
       }
-      spawnToolCard(tool.id, resolvedSubMode, initialFile);
+      spawnToolCard(
+        tool.id,
+        resolvedSubMode,
+        initialFile,
+        toolParams,
+        autoRunSeq
+      );
     },
     [status, appendNotice, appendUserMessage, spawnToolCard]
   );
@@ -979,6 +1001,47 @@ export function App() {
     [handlePickCompressFile, lockAndOpenTool, appendNotice]
   );
 
+  const applySharedToolParams = useCallback(
+    (toolId: ToolId, params?: RouteSuggestedParams) => {
+      if (!params) return;
+      if (toolId === 'compress') {
+        setCompressState((prev) => ({
+          ...prev,
+          level: params.compress_level || prev.level,
+          mode: params.compress_target_kb
+            ? 'target'
+            : params.compress_level
+              ? 'preset'
+              : prev.mode,
+          targetKb: params.compress_target_kb || prev.targetKb
+        }));
+      } else if (toolId === 'pas-photo') {
+        setPhotoState((prev) => ({
+          ...prev,
+          ratio: params.photo_ratio || prev.ratio,
+          bgColor:
+            params.photo_bg === 'biru'
+              ? '#0090FF'
+              : params.photo_bg === 'merah'
+                ? '#DB1514'
+                : prev.bgColor
+        }));
+      } else if (toolId === 'cv') {
+        setCvInput((prev) => ({
+          ...prev,
+          fullName: params.cv_full_name || prev.fullName,
+          roleTitle: params.cv_role_title || prev.roleTitle,
+          rawExperienceText:
+            params.cv_experience && !prev.rawExperienceText
+              ? params.cv_experience
+              : prev.rawExperienceText,
+          rawSkillsText: params.cv_skills || prev.rawSkillsText
+        }));
+      }
+    },
+    []
+  );
+
   const handleSubmitChat = async (rawText: string) => {
     if (isSendingChat) return;
     const trimmed = rawText.trim();
@@ -988,37 +1051,47 @@ export function App() {
     if (trimmed.startsWith('/')) {
       const parts = trimmed.split(/\s+/);
       const cmdWord = parts[0].toLowerCase();
+      const argText = parts.slice(1).join(' ').trim();
       if (cmdWord === '/pdf') {
         const maybeSub = parts[1]?.toLowerCase();
         const subMode: PdfSubMode =
           maybeSub === 'edit' || maybeSub === 'kunci' || maybeSub === 'gabung'
             ? maybeSub
             : 'gabung';
-        lockAndOpenTool(
-          'pdf',
-          true,
-          subMode,
-          subMode === 'kunci' ? filesCopy[0]?.file : undefined
-        );
+        const pdfParams = argText
+          ? mergePromptParamsFallback('pdf', argText)
+          : undefined;
         if (filesCopy.length > 0 && subMode !== 'kunci') {
           await ingestFiles(
             filesCopy.map((f) => f.file),
             'pdf'
           );
         }
+        const autoSeq = canAutoExecuteTool(
+          'pdf',
+          subMode,
+          pdfParams,
+          filesCopy.length > 0
+        )
+          ? ++autoRunSeqRef.current
+          : undefined;
+        lockAndOpenTool(
+          'pdf',
+          true,
+          subMode,
+          subMode === 'kunci' ? filesCopy[0]?.file : undefined,
+          pdfParams,
+          autoSeq
+        );
         return;
       }
       const matched = TOOLS.find((t) => t.cmd === cmdWord);
       if (matched) {
         const firstFile = filesCopy[0]?.file;
-        lockAndOpenTool(
-          matched.id,
-          true,
-          undefined,
-          matched.id === 'scan' || matched.id === 'berkas'
-            ? firstFile
-            : undefined
-        );
+        const slashParams = argText
+          ? mergePromptParamsFallback(matched.id, argText)
+          : undefined;
+        applySharedToolParams(matched.id, slashParams);
         if (
           filesCopy.length > 0 &&
           matched.id !== 'scan' &&
@@ -1029,29 +1102,36 @@ export function App() {
             matched.id
           );
         }
+        const autoSeq = canAutoExecuteTool(
+          matched.id,
+          undefined,
+          slashParams,
+          filesCopy.length > 0
+        )
+          ? ++autoRunSeqRef.current
+          : undefined;
+        lockAndOpenTool(
+          matched.id,
+          true,
+          undefined,
+          firstFile,
+          slashParams,
+          autoSeq
+        );
         return;
       }
     }
 
     appendUserMessage(trimmed || 'Kirim file', filesCopy);
 
-    if (lockedToolId) {
-      if (filesCopy.length > 0) {
+    if (filesCopy.length > 0 && !trimmed) {
+      if (lockedToolId) {
         await ingestFiles(
           filesCopy.map((f) => f.file),
           lockedToolId
         );
+        return;
       }
-      if (trimmed) {
-        appendNotice(
-          'Siap, catatanmu sudah dicatat. Tinggal atur pilihannya di kartu lalu ketuk tombol proses ya.',
-          'info'
-        );
-      }
-      return;
-    }
-
-    if (filesCopy.length > 0 && !trimmed) {
       await ingestFiles(
         filesCopy.map((f) => f.file),
         'pdf'
@@ -1061,6 +1141,38 @@ export function App() {
     }
 
     if (status.ai_global_exhausted) {
+      if (lockedToolId) {
+        if (filesCopy.length > 0) {
+          await ingestFiles(
+            filesCopy.map((f) => f.file),
+            lockedToolId
+          );
+        }
+        const localParams = mergePromptParamsFallback(lockedToolId, trimmed);
+        if (localParams || filesCopy.length > 0) {
+          applySharedToolParams(lockedToolId, localParams);
+          const autoSeq = canAutoExecuteTool(
+            lockedToolId,
+            lockedPdfSubMode,
+            localParams,
+            filesCopy.length > 0
+          )
+            ? ++autoRunSeqRef.current
+            : undefined;
+          const activeCard = [...messagesRef.current]
+            .reverse()
+            .find((m): m is ToolCardMessage => m.role === 'tool' && m.toolId === lockedToolId);
+          if (activeCard) {
+            updateToolMessage(activeCard.id, (prev) => ({
+              ...prev,
+              initialFile: filesCopy[0]?.file ?? prev.initialFile,
+              toolParams: { ...(prev.toolParams || {}), ...(localParams || {}) },
+              autoRunSeq: autoSeq ?? prev.autoRunSeq
+            }));
+            return;
+          }
+        }
+      }
       appendNotice(
         `${status.ai_message || `Kuota pemakaian global sudah habis, kembali lagi ${status.ai_retry_after || 'nanti'}`}. Ketik / buat langsung pilih alat seperti PDF, Word, atau Pas Foto ya.`,
         'warn'
@@ -1072,16 +1184,20 @@ export function App() {
     setIsSendingChat(true);
     announce('Mumu sedang memproses pesanmu.');
 
+    const reqPayload = {
+      mode: 'route' as const,
+      message: trimmed,
+      locked_tool: lockedToolId || undefined,
+      has_attachment: filesCopy.length > 0,
+      attachment_names: filesCopy.slice(0, 5).map((f) => f.name)
+    };
+
     try {
-      let res = await sendChat({
-        mode: 'route',
-        message: trimmed
-      }).catch(async (err) => {
+      let res = await sendChat(reqPayload).catch(async (err) => {
         if (err instanceof ApiError && err.turnstileRequired) {
           const token = await requestTurnstileToken();
           return sendChat({
-            mode: 'route',
-            message: trimmed,
+            ...reqPayload,
             turnstile_token: token
           });
         }
@@ -1092,30 +1208,77 @@ export function App() {
 
       updateQuota(res.quota);
 
-      if (res.suggested_tool) {
+      const targetTool = res.suggested_tool || lockedToolId || undefined;
+      if (targetTool && (res.suggested_tool || res.suggested_params || filesCopy.length > 0)) {
         if (res.reply) appendNotice(res.reply, 'info');
         const suggestedSub =
-          res.suggested_tool === 'pdf' ? res.suggested_sub_mode : undefined;
+          targetTool === 'pdf'
+            ? res.suggested_sub_mode || (lockedToolId === 'pdf' ? lockedPdfSubMode : 'gabung')
+            : undefined;
         const firstFile = filesCopy[0]?.file;
-        lockAndOpenTool(
-          res.suggested_tool,
-          false,
-          suggestedSub,
-          res.suggested_tool === 'scan' ||
-            res.suggested_tool === 'berkas' ||
-            (res.suggested_tool === 'pdf' && suggestedSub === 'kunci')
-            ? firstFile
-            : undefined
+        const mergedParams = mergePromptParamsFallback(
+          targetTool,
+          trimmed,
+          res.suggested_params
         );
+        applySharedToolParams(targetTool, mergedParams);
+
         if (
           filesCopy.length > 0 &&
-          res.suggested_tool !== 'scan' &&
-          res.suggested_tool !== 'berkas' &&
-          !(res.suggested_tool === 'pdf' && suggestedSub === 'kunci')
+          targetTool !== 'scan' &&
+          targetTool !== 'berkas' &&
+          !(targetTool === 'pdf' && suggestedSub === 'kunci')
         ) {
           await ingestFiles(
             filesCopy.map((f) => f.file),
-            res.suggested_tool
+            targetTool
+          );
+        }
+
+        const existingCard =
+          lockedToolId === targetTool
+            ? [...messagesRef.current]
+                .reverse()
+                .find(
+                  (m): m is ToolCardMessage =>
+                    m.role === 'tool' && m.toolId === targetTool
+                )
+            : undefined;
+
+        const autoSeq = canAutoExecuteTool(
+          targetTool,
+          suggestedSub,
+          mergedParams,
+          filesCopy.length > 0,
+          {
+            hasExistingPdfPages: targetTool === 'pdf' && pdfPages.length > 0,
+            hasExistingWordFile: targetTool === 'word' && Boolean(wordInitialFile),
+            hasExistingPhotoFile: targetTool === 'pas-photo' && Boolean(photoState.file),
+            hasExistingCompressFile: targetTool === 'compress' && Boolean(compressState.file),
+            hasExistingExtractFile: targetTool === 'extract' && Boolean(extractState.file),
+            hasExistingCvText: targetTool === 'cv' && Boolean(cvInput.existingCvText?.trim())
+          }
+        )
+          ? ++autoRunSeqRef.current
+          : undefined;
+
+        if (existingCard && mergedParams) {
+          if (suggestedSub) setLockedPdfSubMode(suggestedSub);
+          updateToolMessage(existingCard.id, (prev) => ({
+            ...prev,
+            pdfSubMode: suggestedSub ?? prev.pdfSubMode,
+            initialFile: firstFile ?? prev.initialFile,
+            toolParams: { ...(prev.toolParams || {}), ...mergedParams },
+            autoRunSeq: autoSeq ?? prev.autoRunSeq
+          }));
+        } else {
+          lockAndOpenTool(
+            targetTool,
+            false,
+            suggestedSub,
+            firstFile,
+            mergedParams,
+            autoSeq
           );
         }
       } else {
@@ -1130,16 +1293,36 @@ export function App() {
       if (err instanceof ApiError) {
         if (err.code === 'AI_GLOBAL_QUOTA_EXHAUSTED') {
           markAiExhausted(err.message, err.retryAfter);
-          appendNotice(
-            `${err.message}. Ketik / buat langsung pilih alat seperti PDF, Word, atau Pas Foto ya.`,
-            'warn'
-          );
-          return;
-        }
-        if (err.code === 'VPN_OR_TOR_BLOCKED') {
+        } else if (err.code === 'VPN_OR_TOR_BLOCKED') {
           markVpnBlocked(err.message);
           appendNotice(err.message, 'danger');
           return;
+        }
+      }
+      if (lockedToolId) {
+        const localParams = mergePromptParamsFallback(lockedToolId, trimmed);
+        if (localParams || filesCopy.length > 0) {
+          applySharedToolParams(lockedToolId, localParams);
+          const autoSeq = canAutoExecuteTool(
+            lockedToolId,
+            lockedPdfSubMode,
+            localParams,
+            filesCopy.length > 0
+          )
+            ? ++autoRunSeqRef.current
+            : undefined;
+          const activeCard = [...messagesRef.current]
+            .reverse()
+            .find((m): m is ToolCardMessage => m.role === 'tool' && m.toolId === lockedToolId);
+          if (activeCard) {
+            updateToolMessage(activeCard.id, (prev) => ({
+              ...prev,
+              initialFile: filesCopy[0]?.file ?? prev.initialFile,
+              toolParams: { ...(prev.toolParams || {}), ...(localParams || {}) },
+              autoRunSeq: autoSeq ?? prev.autoRunSeq
+            }));
+            return;
+          }
         }
       }
       appendNotice(

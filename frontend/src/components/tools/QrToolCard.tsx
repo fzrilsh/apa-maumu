@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   AppStatusResponse,
   QrMode,
@@ -45,10 +45,29 @@ export function QrToolCard({
   const [wifiPass, setWifiPass] = useState('');
   const [encryption, setEncryption] = useState<'WPA' | 'WEP' | 'nopass'>('WPA');
   const [darkColor, setDarkColor] = useState('#1C1B18');
+  const lastAutoRunSeqRef = useRef<number>(0);
 
-  const handleGenerateQr = async () => {
-    if (mode === 'url' || mode === 'text') {
-      if (!content.trim()) {
+  const handleGenerateQr = async (override?: {
+    mode?: QrMode;
+    content?: string;
+    phone?: string;
+    waMessage?: string;
+    ssid?: string;
+    wifiPass?: string;
+    encryption?: 'WPA' | 'WEP' | 'nopass';
+    darkColor?: string;
+  }) => {
+    const effMode = override?.mode ?? mode;
+    const effContent = override?.content ?? content;
+    const effPhone = override?.phone ?? phone;
+    const effWaMessage = override?.waMessage ?? waMessage;
+    const effSsid = override?.ssid ?? ssid;
+    const effWifiPass = override?.wifiPass ?? wifiPass;
+    const effEncryption = override?.encryption ?? encryption;
+    const effDarkColor = override?.darkColor ?? darkColor;
+
+    if (effMode === 'url' || effMode === 'text') {
+      if (!effContent.trim()) {
         onUpdateMessage(msg.id, (prev) => ({
           ...prev,
           status: 'error',
@@ -56,14 +75,14 @@ export function QrToolCard({
         }));
         return;
       }
-    } else if (mode === 'whatsapp' && !phone.trim()) {
+    } else if (effMode === 'whatsapp' && !effPhone.trim()) {
       onUpdateMessage(msg.id, (prev) => ({
         ...prev,
         status: 'error',
         errorMessage: 'Isi nomor WhatsApp tujuan dulu ya.'
       }));
       return;
-    } else if (mode === 'wifi' && !ssid.trim()) {
+    } else if (effMode === 'wifi' && !effSsid.trim()) {
       onUpdateMessage(msg.id, (prev) => ({
         ...prev,
         status: 'error',
@@ -97,14 +116,14 @@ export function QrToolCard({
       onQuotaUpdated(authRes.quota);
 
       const res = await generateQrCode({
-        mode,
-        content: content.trim(),
-        phone: phone.trim(),
-        message: waMessage.trim(),
-        ssid: ssid.trim(),
-        password: wifiPass,
-        encryption,
-        darkColor,
+        mode: effMode,
+        content: effContent.trim(),
+        phone: effPhone.trim(),
+        message: effWaMessage.trim(),
+        ssid: effSsid.trim(),
+        password: effWifiPass,
+        encryption: effEncryption,
+        darkColor: effDarkColor,
         lightColor: '#FDFCF9',
         size: 512
       });
@@ -142,6 +161,60 @@ export function QrToolCard({
       }));
     }
   };
+
+  useEffect(() => {
+    const p = msg.toolParams;
+    const seq = msg.autoRunSeq || 0;
+    if (!p && !seq) return;
+
+    const nextMode = p?.qr_mode || mode;
+    const nextContent = p?.qr_content ?? content;
+    const nextPhone = p?.qr_phone ?? phone;
+    const nextWaMessage = p?.qr_message ?? waMessage;
+    const nextSsid = p?.qr_ssid ?? ssid;
+    const nextWifiPass = p?.qr_password ?? wifiPass;
+    const nextEncryption = p?.qr_encryption ?? encryption;
+    const nextDarkColor =
+      p?.qr_color === 'hijau'
+        ? '#0F6B5B'
+        : p?.qr_color === 'hitam'
+          ? '#1C1B18'
+          : darkColor;
+
+    if (p?.qr_mode) setMode(p.qr_mode);
+    if (p?.qr_content !== undefined && p.qr_content !== '') {
+      setContent(p.qr_content);
+    }
+    if (p?.qr_phone !== undefined && p.qr_phone !== '') {
+      setPhone(p.qr_phone);
+    }
+    if (p?.qr_message !== undefined && p.qr_message !== '') {
+      setWaMessage(p.qr_message);
+    }
+    if (p?.qr_ssid !== undefined && p.qr_ssid !== '') {
+      setSsid(p.qr_ssid);
+    }
+    if (p?.qr_password !== undefined && p.qr_password !== '') {
+      setWifiPass(p.qr_password);
+    }
+    if (p?.qr_encryption) setEncryption(p.qr_encryption);
+    if (p?.qr_color) setDarkColor(nextDarkColor);
+
+    if (seq > 0 && lastAutoRunSeqRef.current !== seq) {
+      lastAutoRunSeqRef.current = seq;
+      void handleGenerateQr({
+        mode: nextMode,
+        content: nextContent,
+        phone: nextPhone,
+        waMessage: nextWaMessage,
+        ssid: nextSsid,
+        wifiPass: nextWifiPass,
+        encryption: nextEncryption,
+        darkColor: nextDarkColor
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [msg.autoRunSeq, msg.toolParams]);
 
   return (
     <article className="tool-card" data-msg-card={msg.id}>
@@ -300,7 +373,7 @@ export function QrToolCard({
             type="button"
             className="btn-primary w-full sm:w-auto"
             disabled={msg.status === 'loading' || status.vpn_blocked}
-            onClick={handleGenerateQr}
+            onClick={() => void handleGenerateQr()}
           >
             Buat QR Code
           </button>
@@ -310,7 +383,7 @@ export function QrToolCard({
       <ResultCard
         msg={msg}
         onDeleteNow={onDeleteResult}
-        onRetry={handleGenerateQr}
+        onRetry={() => void handleGenerateQr()}
         onAnnounce={onAnnounce}
       />
     </article>
