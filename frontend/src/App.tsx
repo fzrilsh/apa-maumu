@@ -221,38 +221,90 @@ export function App() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Scroll to top on empty home, align newly opened tool cards to top, scroll to bottom for chat
+  // Scroll to top on empty home or when a tool form opens; align chained tool cards to top; scroll to bottom for chat
+  const lastMessage = messages[messages.length - 1];
+  const lastMessageId = lastMessage?.id;
+  const lastMessageRole = lastMessage?.role;
+  const toolCardCount = messages.reduce(
+    (count, msg) => count + (msg.role === 'tool' ? 1 : 0),
+    0
+  );
+
   useEffect(() => {
-    if (!chatScrollRef.current) return;
+    const container = chatScrollRef.current;
+    if (!container) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    let timer = 0;
+
+    const scrollToTop = (el: HTMLDivElement) => {
+      el.scrollTop = 0;
+      window.scrollTo(0, 0);
+    };
+
+    const alignCardToTop = (el: HTMLDivElement, msgId: string) => {
+      const cardEl = el.querySelector<HTMLElement>(`[data-msg-card="${msgId}"]`);
+      if (cardEl) {
+        const offsetTop =
+          cardEl.getBoundingClientRect().top -
+          el.getBoundingClientRect().top +
+          el.scrollTop -
+          16;
+        el.scrollTop = Math.max(0, offsetTop);
+      }
+    };
+
     if (messages.length === 0) {
-      chatScrollRef.current.scrollTop = 0;
-      return;
+      scrollToTop(container);
+      raf1 = requestAnimationFrame(() => {
+        if (chatScrollRef.current) scrollToTop(chatScrollRef.current);
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+      };
     }
-    requestAnimationFrame(() => {
-      const container = chatScrollRef.current;
-      if (!container) return;
-      const lastMsg = messages[messages.length - 1];
-      if (!isSendingChat && lastMsg?.role === 'tool') {
-        if (messages.length <= 2) {
-          container.scrollTop = 0;
-        } else {
-          const cardEl = container.querySelector<HTMLElement>(
-            `[data-msg-card="${lastMsg.id}"]`
-          );
-          if (cardEl) {
-            const offsetTop =
-              cardEl.getBoundingClientRect().top -
-              container.getBoundingClientRect().top +
-              container.scrollTop -
-              16;
-            container.scrollTop = Math.max(0, offsetTop);
-          }
-        }
-      } else {
-        container.scrollTop = container.scrollHeight;
+
+    if (lastMessageRole === 'tool' && lastMessageId) {
+      if (toolCardCount <= 1) {
+        scrollToTop(container);
+        raf1 = requestAnimationFrame(() => {
+          if (chatScrollRef.current) scrollToTop(chatScrollRef.current);
+          raf2 = requestAnimationFrame(() => {
+            if (chatScrollRef.current) scrollToTop(chatScrollRef.current);
+          });
+        });
+        timer = window.setTimeout(() => {
+          if (chatScrollRef.current) scrollToTop(chatScrollRef.current);
+        }, 120);
+        return () => {
+          cancelAnimationFrame(raf1);
+          cancelAnimationFrame(raf2);
+          window.clearTimeout(timer);
+        };
+      }
+
+      raf1 = requestAnimationFrame(() => {
+        if (chatScrollRef.current) alignCardToTop(chatScrollRef.current, lastMessageId);
+        raf2 = requestAnimationFrame(() => {
+          if (chatScrollRef.current) alignCardToTop(chatScrollRef.current, lastMessageId);
+        });
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+
+    raf1 = requestAnimationFrame(() => {
+      if (chatScrollRef.current) {
+        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
       }
     });
-  }, [messages.length, isSendingChat]);
+    return () => {
+      cancelAnimationFrame(raf1);
+    };
+  }, [messages.length, lastMessageId, lastMessageRole, toolCardCount, isSendingChat]);
 
   // Cleanup all tracked ObjectURLs and remote files on unload
   useEffect(() => {

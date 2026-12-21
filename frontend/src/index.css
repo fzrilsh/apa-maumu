@@ -188,6 +188,7 @@ textarea:not(#chat-input):focus-visible {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 16px 16px 20px;
   scroll-padding-bottom: 24px;
   display: flex;
