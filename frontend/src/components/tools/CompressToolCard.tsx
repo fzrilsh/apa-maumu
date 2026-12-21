@@ -173,8 +173,8 @@ export function CompressToolCard({
       >
         <h2>Kecilin Ukuran File</h2>
         <p className="tool-card-subtitle">
-          Perkecil ukuran foto (JPG/PNG/WebP) atau PDF supaya mudah dikirim dan
-          lolos syarat unggah.
+          Perkecil ukuran foto (JPG/PNG/WebP) jadi JPG yang lebih ringan atau
+          PDF supaya mudah dikirim dan lolos syarat unggah.
         </p>
       </div>
 

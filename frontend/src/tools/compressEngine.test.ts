@@ -6,7 +6,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function stubBrowserImageCanvas(outputSizeBytes: number): void {
+function stubBrowserImageCanvas(
+  outputSizeBytes: number,
+  options?: { transparentAlpha?: number }
+): string[] {
+  const seenMimes: string[] = [];
   const fakeBitmap = {
     width: 800,
     height: 600,
@@ -14,12 +18,24 @@ function stubBrowserImageCanvas(outputSizeBytes: number): void {
   };
   vi.stubGlobal('createImageBitmap', vi.fn(async () => fakeBitmap));
 
+  const alpha = options?.transparentAlpha ?? 255;
   const fakeCtx = {
     fillStyle: '#FFFFFF',
     imageSmoothingEnabled: true,
     imageSmoothingQuality: 'high',
+    clearRect: vi.fn(),
     fillRect: vi.fn(),
-    drawImage: vi.fn()
+    drawImage: vi.fn(),
+    getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = 200;
+        data[i + 1] = 200;
+        data[i + 2] = 200;
+        data[i + 3] = alpha;
+      }
+      return { data, width: w, height: h };
+    })
   };
 
   const fakeCanvas = {
@@ -27,8 +43,10 @@ function stubBrowserImageCanvas(outputSizeBytes: number): void {
     height: 600,
     getContext: vi.fn(() => fakeCtx),
     toBlob: vi.fn((cb: (b: Blob | null) => void, type?: string) => {
+      const mime = type || 'image/jpeg';
+      seenMimes.push(mime);
       const payload = new Uint8Array(outputSizeBytes);
-      cb(new Blob([payload], { type: type || 'image/jpeg' }));
+      cb(new Blob([payload], { type: mime }));
     })
   };
 
@@ -38,9 +56,40 @@ function stubBrowserImageCanvas(outputSizeBytes: number): void {
       return {};
     })
   });
+
+  return seenMimes;
 }
 
 describe('compressEngine anti-bloat invariant', () => {
+  it('compresses opaque PNG and JPEG to JPG (never WebP), while keeping WebP only when transparent', async () => {
+    const opaqueMimes = stubBrowserImageCanvas(2200, { transparentAlpha: 255 });
+    const opaquePng = new File([new Uint8Array(12000)], 'screenshot.png', {
+      type: 'image/png'
+    });
+    const opaqueRes = await compressFile(opaquePng, 'seimbang');
+    expect(opaqueRes.fileName).toBe('screenshot-kompres.jpg');
+    expect(opaqueRes.blob.type).toBe('image/jpeg');
+    expect(opaqueMimes).not.toContain('image/webp');
+
+    const jpgMimes = stubBrowserImageCanvas(3200, { transparentAlpha: 255 });
+    const normalJpg = new File([new Uint8Array(12000)], 'foto.jpg', {
+      type: 'image/jpeg'
+    });
+    const jpgRes = await compressFile(normalJpg, 'seimbang');
+    expect(jpgRes.fileName).toBe('foto-kompres.jpg');
+    expect(jpgRes.blob.type).toBe('image/jpeg');
+    expect(jpgMimes).not.toContain('image/webp');
+
+    const alphaMimes = stubBrowserImageCanvas(2400, { transparentAlpha: 0 });
+    const logoPng = new File([new Uint8Array(12000)], 'logo.png', {
+      type: 'image/png'
+    });
+    const alphaRes = await compressFile(logoPng, 'seimbang');
+    expect(alphaRes.fileName).toBe('logo-kompres.webp');
+    expect(alphaRes.blob.type).toBe('image/webp');
+    expect(alphaMimes).toContain('image/webp');
+  });
+
   it('never inflates an already-small image in preset mode and sets alreadyOptimal = true', async () => {
     // Original image is 1,200 bytes; canvas re-encode yields 4,500 bytes
     stubBrowserImageCanvas(4500);

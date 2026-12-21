@@ -147,6 +147,36 @@ function buildOptimalResult(
   };
 }
 
+function hasAlphaTransparency(
+  decoded: {
+    width: number;
+    height: number;
+    draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+  }
+): boolean {
+  if (typeof document === 'undefined') return false;
+  const maxSample = 160;
+  const scale = Math.min(1, maxSample / Math.max(decoded.width, decoded.height, 1));
+  const w = Math.max(1, Math.round(decoded.width * scale));
+  const h = Math.max(1, Math.round(decoded.height * scale));
+  const probe = document.createElement('canvas');
+  probe.width = w;
+  probe.height = h;
+  const ctx = probe.getContext('2d');
+  if (!ctx || typeof ctx.getImageData !== 'function') {
+    return false;
+  }
+  ctx.clearRect(0, 0, w, h);
+  decoded.draw(ctx, w, h);
+  const { data } = ctx.getImageData(0, 0, w, h);
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 250) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function compressImageInBrowser(
   file: File,
   level: CompressLevel,
@@ -164,12 +194,13 @@ async function compressImageInBrowser(
   const decoded = await decodeUprightImage(file);
 
   try {
-    const isPng = file.type === 'image/png' || /\.png$/i.test(file.name);
-    const outputMime = isPng
-      ? 'image/webp'
-      : file.type === 'image/webp'
-        ? 'image/webp'
-        : 'image/jpeg';
+    const canCarryAlpha =
+      file.type === 'image/png' ||
+      file.type === 'image/webp' ||
+      /\.(png|webp)$/i.test(file.name);
+    const keepTransparency = canCarryAlpha && hasAlphaTransparency(decoded);
+    // Prefer standard .jpg for universal portal/form compatibility unless image relies on alpha transparency.
+    const outputMime = keepTransparency ? 'image/webp' : 'image/jpeg';
     const outputExt = outputMime === 'image/webp' ? 'webp' : 'jpg';
 
     const renderScaled = (scale: number) => {
@@ -228,29 +259,6 @@ async function compressImageInBrowser(
         }
       }
 
-      if (
-        (bestBlob.size > targetMaxBytes || bestBlob.size >= file.size) &&
-        outputMime === 'image/jpeg'
-      ) {
-        for (const s of [1, 0.7, 0.45]) {
-          const webpCanvas = renderScaled(s);
-          const webpCandidate = await binarySearchImageQuality(
-            webpCanvas,
-            'image/webp',
-            targetMaxBytes,
-            0.25,
-            0.88,
-            7
-          );
-          if (webpCandidate.size < bestBlob.size) {
-            bestBlob = webpCandidate;
-          }
-          if (bestBlob.size <= targetMaxBytes && bestBlob.size < file.size) {
-            break;
-          }
-        }
-      }
-
       if (bestBlob.size >= file.size) {
         return buildOptimalResult(file);
       }
@@ -274,18 +282,9 @@ async function compressImageInBrowser(
       }
     };
 
-    if (bestBlob.size >= file.size && outputMime === 'image/jpeg') {
-      considerCandidate(
-        await canvasToBlob(baseCanvas, 'image/webp', Math.max(0.32, profile.quality - 0.1))
-      );
-    }
-
     if (bestBlob.size >= file.size) {
       for (const q of [0.35, 0.25]) {
         considerCandidate(await canvasToBlob(baseCanvas, outputMime, q));
-        if (outputMime === 'image/jpeg') {
-          considerCandidate(await canvasToBlob(baseCanvas, 'image/webp', q));
-        }
       }
     }
 
@@ -295,9 +294,6 @@ async function compressImageInBrowser(
         considerCandidate(
           await canvasToBlob(downCanvas, outputMime, Math.min(profile.quality, 0.5))
         );
-        if (outputMime === 'image/jpeg') {
-          considerCandidate(await canvasToBlob(downCanvas, 'image/webp', 0.45));
-        }
         if (bestBlob.size < file.size) break;
       }
     }

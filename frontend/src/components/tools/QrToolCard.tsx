@@ -124,6 +124,7 @@ export function QrToolCard({
           secondaryBlob: svgBlob,
           secondaryFileName: res.fileNameSvg,
           secondaryLabel: 'SVG',
+          canCopyImage: true,
           svgPreview: `<div class="rounded-[8px] border p-2 bg-[#FDFCF9] inline-flex w-36 h-36 [&>svg]:w-full [&>svg]:h-full">${res.svgString}</div>`,
           ttlSeconds: 60
         }

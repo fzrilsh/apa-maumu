@@ -33,6 +33,7 @@ export interface ResultFileArtifact {
   secondaryLabel?: string;
   previewImageUrl?: string;
   svgPreview?: string;
+  canCopyImage?: boolean;
   extractedText?: string;
   chainActions?: ChainAction[];
   ttlSeconds: number;

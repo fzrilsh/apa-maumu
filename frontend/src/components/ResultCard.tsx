@@ -26,6 +26,9 @@ export function ResultCard({
   onAnnounce
 }: ResultCardProps) {
   const [copied, setCopied] = useState(false);
+  const [copiedImage, setCopiedImage] = useState<'idle' | 'copied' | 'error'>(
+    'idle'
+  );
 
   if (msg.status === 'loading') {
     return (
@@ -208,6 +211,65 @@ export function ResultCard({
               }
             >
               Simpan {r.secondaryLabel}
+            </button>
+          )}
+
+          {r.canCopyImage && r.primaryBlob && (
+            <button
+              type="button"
+              className="btn-secondary"
+              data-copy-image-msg={msg.id}
+              onClick={async () => {
+                if (
+                  typeof navigator === 'undefined' ||
+                  !navigator.clipboard?.write ||
+                  typeof ClipboardItem === 'undefined'
+                ) {
+                  setCopiedImage('error');
+                  onAnnounce(
+                    'Browser ini belum mendukung salin gambar langsung, silakan pakai Simpan PNG.'
+                  );
+                  setTimeout(() => setCopiedImage('idle'), 2500);
+                  return;
+                }
+                try {
+                  const item = new ClipboardItem({
+                    'image/png': r.primaryBlob
+                  });
+                  await navigator.clipboard.write([item]);
+                  setCopiedImage('copied');
+                  onAnnounce('Gambar QR berhasil disalin.');
+                  setTimeout(() => setCopiedImage('idle'), 2000);
+                } catch {
+                  setCopiedImage('error');
+                  onAnnounce(
+                    'Gagal menyalin gambar ke papan klip, silakan pakai Simpan PNG.'
+                  );
+                  setTimeout(() => setCopiedImage('idle'), 2500);
+                }
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>
+                {copiedImage === 'copied'
+                  ? 'Gambar Tersalin!'
+                  : copiedImage === 'error'
+                    ? 'Gagal Salin'
+                    : 'Salin Gambar'}
+              </span>
             </button>
           )}
 
