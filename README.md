@@ -55,7 +55,7 @@
 
 ## Why Apa Mau-mu
 
-- **Single-Screen Slash-Command and Chat UX:** No nested tool menus or multi-page funnels. Type `/` or pick a tile to open an interactive tool card right inside the workspace.
+- **Single-Screen Slash-Command and Minimal Mobile-First UI:** No nested tool menus, account walls, or cluttered navbars. Type `/` or pick a tile from the 3 grouped sections, inspect `Status & Privacy` from the minimal composer footer link, and get mobile-friendly stacked file pickers and `Lanjut ke:` vertical action lists.
 - **Browser-First Processing and Tool Chaining:** Merging/normalizing PDFs, 4-corner perspective document scanning, Word `.docx` XML formatting, portrait background removal, image/target-size compression, OCR + `.xlsx`/`.csv` table export, and QR generation run directly in the browser, with 1-click handoff (`Lanjut ke:`) between compatible tools.
 - **Zero Accounts and 1-Minute Ephemeral Cleanup:** No sign-up, no login walls, and no stored chat or file history. Client `ObjectURL` handles and server temporary jobs are automatically deleted after `01:00`.
 - **Lightweight Single-Container Footprint:** Runs as one non-root Go + static PWA container (`apamaumu-app`) bounded to a `512 MB` memory limit and `0.75` CPU.
@@ -78,14 +78,14 @@
 | Command | Tool Name | Capabilities | Execution Engine |
 | --- | --- | --- | --- |
 | `/cv` | Bikin CV Kerja | Evaluate, curate, and rewrite CVs using Harvard + Google XYZ/STAR rules (filtering personal fluff, never fabricating metrics) into editable 1-column `.docx` files with Mumu review notes. | Gemini API proxy + Browser (`docx`, `pdfjs-dist`, `jszip`) |
-| `/surat` | Bikin Surat Resmi | Generate formal Indonesian letters (`Izin`, `Kuasa`, `Resign`, `Pernyataan`, `Lamaran`) with optional Meterai / e-Meterai marker box and direct canvas signature into matching `.pdf` and `.docx` files, ready to chain into `/pdf edit` or `/pdf kunci`. | Gemini API proxy + Browser (`pdf-lib`, `docx`) |
+| `/surat` | Bikin Surat Resmi | Draft formal Indonesian letters (`Izin`, `Kuasa`, `Resign`, `Pernyataan`, `Lamaran`) with optional Meterai / e-Meterai marker box and direct canvas signature into matching `.pdf` and `.docx` files (single clean signature block, ready to chain into `/pdf edit` or `/pdf kunci`). | Gemini API proxy + Browser (`pdf-lib`, `docx`) |
 
 ### Image, OCR, and Utility Tools
 
 | Command | Tool Name | Capabilities | Execution Engine |
 | --- | --- | --- | --- |
 | `/pas-photo` | Pas Foto | Remove portrait background on-device and crop 300 DPI `3x4` or `4x6` print-ready photos on Red (`#DB1514`) or Blue (`#0090FF`) backgrounds. | Browser WASM (`@imgly/background-removal`) + Canvas |
-| `/compress` | Kecilin File | Compress JPG/PNG/WebP images or PDFs across quality profiles (`ringan`, `seimbang`, `maksimal`) or target size limits (`targetMaxBytes` binary search + Ghostscript / raster fallback). | Browser Canvas / `pdfjs-dist` + Server Ghostscript worker |
+| `/compress` | Kecilin File | Compress JPG/PNG/WebP images or PDFs across quality profiles (`ringan`, `seimbang`, `maksimal`) or Target Ukuran (KB) presets (`200 KB`, `500 KB`, `1 MB`, `2 MB`, or custom) with a strict anti-bloat invariant (`compressedBytes <= originalBytes`). | Browser Canvas / `pdfjs-dist` + Server Ghostscript worker |
 | `/extract` | Salin Teks Foto | Extract Indonesian and English text from photos, receipts, screenshots, or PDFs into copyable text, `.txt`, or structured `.xlsx` / `.csv` tables. | Browser WASM (`tesseract.js`, `ind+eng`) + Gemini API proxy + `jszip` |
 | `/qr` | Bikin QR Code | Generate sharp PNG and SVG QR codes for URLs, plain text, WhatsApp links, and WiFi credentials. | Browser (`qrcode`) |
 
