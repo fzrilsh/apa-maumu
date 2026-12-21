@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://apamaumu.fazrilsh.com"><img src="https://img.shields.io/badge/Live_App-apamaumu.fazrilsh.com-0F6B5B?style=for-the-badge" alt="Live App" /></a>
   <a href="https://github.com/fzrilsh/apa-maumu/pkgs/container/apa-maumu"><img src="https://img.shields.io/badge/GHCR-apa--maumu:latest-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="GHCR Image" /></a>
+  <a href="https://fazrilsh.com/blog/kenapa-saya-bikin-apa-maumu-pwa-olah-pdf-dokumen-dari-hp"><img src="https://img.shields.io/badge/Story-Read_Blog_Post-57534A?style=for-the-badge" alt="Read Blog Post" /></a>
 </p>
 
 <p align="center">
@@ -55,7 +56,8 @@
 
 ## Why Apa Mau-mu
 
-- **Single-Screen Slash-Command and Minimal Mobile-First UI:** No nested tool menus, account walls, or cluttered navbars. Type `/` or pick a tile from the 3 grouped sections, inspect `Status & Privacy` from the minimal composer footer link, and get mobile-friendly stacked file pickers and `Lanjut ke:` vertical action lists.
+- **Single-Screen Slash-Command and Minimal Mobile-First UI:** No nested tool menus, account walls, or cluttered navbars. Type `/` or pick a tile from the 3 grouped sections, read the project story via the header blog icon, inspect `Status & Privacy` from the minimal composer footer link, and get mobile-friendly stacked file pickers and `Lanjut ke:` vertical action lists.
+- **Chat-First File Attachment & Smart Routing:** Attach files directly inside the composer alongside a natural-language prompt. Native Gemini Function Calling (`11` tool declarations) routes the request, passes your attached files straight into the matching tool, and auto-fills or auto-runs parameters across all 10 tools.
 - **Browser-First Processing and Tool Chaining:** Merging/normalizing PDFs, 4-corner perspective document scanning, Word `.docx` XML formatting, portrait background removal, image/target-size compression, OCR + `.xlsx`/`.csv` table export, and QR generation run directly in the browser, with 1-click handoff (`Lanjut ke:`) between compatible tools.
 - **Zero Accounts and 1-Minute Ephemeral Cleanup:** No sign-up, no login walls, and no stored chat or file history. Client `ObjectURL` handles and server temporary jobs are automatically deleted after `01:00`.
 - **Lightweight Single-Container Footprint:** Runs as one non-root Go + static PWA container (`apamaumu-app`) bounded to a `512 MB` memory limit and `0.75` CPU.
@@ -85,9 +87,9 @@
 | Command | Tool Name | Capabilities | Execution Engine |
 | --- | --- | --- | --- |
 | `/pas-photo` | Pas Foto | Remove portrait background on-device and crop 300 DPI `3x4` or `4x6` print-ready photos on Red (`#DB1514`) or Blue (`#0090FF`) backgrounds. | Browser WASM (`@imgly/background-removal`) + Canvas |
-| `/compress` | Kecilin File | Compress JPG/PNG/WebP images or PDFs across quality profiles (`ringan`, `seimbang`, `maksimal`) or Target Ukuran (KB) presets (`200 KB`, `500 KB`, `1 MB`, `2 MB`, or custom) with a strict anti-bloat invariant (`compressedBytes <= originalBytes`). | Browser Canvas / `pdfjs-dist` + Server Ghostscript worker |
+| `/compress` | Kecilin File | Compress JPG/PNG/WebP images or PDFs across quality profiles (`ringan`, `seimbang`, `maksimal`) or Target Ukuran (KB) presets (`200 KB`, `500 KB`, `1 MB`, `2 MB`, or custom) with a strict anti-bloat invariant (`compressedBytes <= originalBytes`). Prefers `.jpg` output for opaque images and keeps `.webp` only when alpha transparency is present. | Browser Canvas / `pdfjs-dist` + Server Ghostscript worker |
 | `/extract` | Salin Teks Foto | Extract Indonesian and English text from photos, receipts, screenshots, or PDFs into copyable text, `.txt`, or structured `.xlsx` / `.csv` tables. | Browser WASM (`tesseract.js`, `ind+eng`) + Gemini API proxy + `jszip` |
-| `/qr` | Bikin QR Code | Generate sharp PNG and SVG QR codes for URLs, plain text, WhatsApp links, and WiFi credentials. | Browser (`qrcode`) |
+| `/qr` | Bikin QR Code | Generate sharp PNG and SVG QR codes for URLs, plain text, WhatsApp links, and WiFi credentials, with 1-click clipboard image copy (`Salin Gambar`). | Browser (`qrcode`) |
 
 ---
 
@@ -134,7 +136,7 @@ There are **zero per-user daily quotas** across all 10 tools (`file_bytes_max: 0
 ## Security and Privacy
 
 - **1-Minute Ephemeral Deletion & Password Hygiene:** Server worker input files are removed immediately after processing, output folders under `/tmp/apamaumu/{job_id}` are deleted by a 10-second reaper goroutine after `60s`, download URLs require HMAC-SHA256 signatures, client `ObjectURL` handles are revoked on expiry, reset, or page unload, and `/api/worker/pdf-protect` passwords are passed directly to `qpdf` without shell interpolation or logging.
-- **LLM Scope Lock and Anti-Prompt-Injection:** Gemini calls use the `x-goog-api-key` header (never query strings), strict payload caps (`500` chars for `route`, `24,000` chars for `/cv`, `6,000` runes for `/surat`, `16,000` runes for `table`), mode-split deterministic injection pre-checks, `<untrusted_user_input>` / `<untrusted_cv_data>` / `<untrusted_surat_data>` / `<untrusted_table_data>` XML delimiters, strict JSON `responseSchema`, `in_scope` gating, and deterministic canned refusals.
+- **LLM Scope Lock and Anti-Prompt-Injection:** Gemini calls use the `x-goog-api-key` header (never query strings), strict payload caps (`500` chars for `route`, `24,000` chars for `/cv`, `6,000` runes for `/surat`, `16,000` runes for `table`), mode-split deterministic injection pre-checks, `<untrusted_user_input>` / `<untrusted_cv_data>` / `<untrusted_surat_data>` / `<untrusted_table_data>` XML delimiters, native Gemini Function Calling (`functionDeclarations` with `11` tool declarations, `attachment_mimes`, and `mode: "ANY"`) for `route`, strict JSON `responseSchema` for `cv`/`surat`/`table`, `in_scope` gating, HTTP `503` on upstream errors (preserving JSON responses behind Cloudflare), and deterministic canned refusals.
 - **Anti-VPN, Rate Limiting, and Browser Headers:** Two-layer IP checks (`CF-IPCountry == "T1"` Tor block plus 24-hour cached IP reputation checks with Cloudflare Turnstile fail-safe), signed `HttpOnly` device cookies (`am_did`), per-IP burst rate limiting (`60 req/min` on `/api/*`, `8 req/min` on `/api/chat` and `/api/worker/*`), same-origin/CSRF checks on mutating endpoints, `Cache-Control: no-store` on `/api/*`, and strict `Content-Security-Policy` headers.
 
 See [SECURITY.md](./SECURITY.md) for the complete security policy and responsible disclosure instructions.
