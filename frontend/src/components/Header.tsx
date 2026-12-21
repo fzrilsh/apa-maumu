@@ -84,6 +84,31 @@ export function Header({
           </button>
 
           <a
+            id="blog-post-link"
+            href="https://fazrilsh.com/blog/kenapa-saya-bikin-apa-maumu-pwa-olah-pdf-dokumen-dari-hp"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-icon"
+            aria-label="Baca cerita pembuatan Apa Mau-mu di blog"
+            title="Baca cerita di blog"
+          >
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+              <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+            </svg>
+          </a>
+
+          <a
             id="github-repo-link"
             href={repoUrl}
             target="_blank"
