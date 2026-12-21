@@ -425,8 +425,15 @@ func TestProtectPDFEndpointAndSuratTableChatModes(t *testing.T) {
 		if bytes.Contains(raw, []byte("bantu tanda tangan pdf")) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"candidates": []map[string]any{
-					{"content": map[string]any{"parts": []map[string]string{
-						{"text": `{"in_scope":true,"reply":"Buka editor PDF lewat /pdf edit ya.","suggested_tool":"pdf","suggested_sub_mode":"edit","suggested_params":{"pdf_output_name":"berkas-edit"}}`},
+					{"content": map[string]any{"parts": []map[string]any{
+						{"functionCall": map[string]any{
+							"name": "tool_pdf",
+							"args": map[string]any{
+								"sub_mode":    "edit",
+								"output_name": "berkas-edit",
+								"reply":       "Buka editor PDF lewat /pdf edit ya.",
+							},
+						}},
 					}}},
 				},
 			})

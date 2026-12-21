@@ -475,6 +475,7 @@ export interface ChatApiRequest {
   locked_tool?: ToolId;
   has_attachment?: boolean;
   attachment_names?: string[];
+  attachment_mimes?: string[];
   cv_input?: CvInputPayload;
   surat_input?: SuratInputPayload;
   table_input?: { rawText: string; hint?: string };

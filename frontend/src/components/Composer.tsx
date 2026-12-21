@@ -143,6 +143,8 @@ export function Composer({
   else if (isSending) placeholder = 'Tunggu sebentar ya...';
   else if (status.ai_global_exhausted && !lockedToolId)
     placeholder = 'Ketik / pilih alat';
+  else if (attachedFiles.length > 0 && !lockedToolId)
+    placeholder = 'Tulis mau diapain file ini (atau kirim)...';
   else if (lockedToolId) placeholder = 'Tulis catatan...';
 
   const lockedTool = lockedToolId ? getToolById(lockedToolId) : null;

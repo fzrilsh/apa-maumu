@@ -681,27 +681,7 @@ export function App() {
         return;
       }
 
-      // Chat / empty home screen drop: if dropped on empty home screen, immediately open /pdf for images/PDF/Office, or /word for single .docx
-      if (messagesRef.current.length === 0) {
-        const first = files[0];
-        if (files.length === 1 && first.name.toLowerCase().endsWith('.docx')) {
-          setWordInitialFile(first);
-          lockAndOpenTool('word', true);
-          return;
-        }
-        try {
-          const imported = await importPdfPages(files);
-          setPdfPages(imported);
-          if (imported.some((p) => p.sourceKind === 'office')) {
-            void syncStatus();
-          }
-          lockAndOpenTool('pdf', true);
-          return;
-        } catch {
-          // Fall back to attaching to composer
-        }
-      }
-
+      // Always attach files cleanly to Composer on chat screen (never auto-jump to /pdf)
       const nextAttached: AttachedFileItem[] = [];
       for (const f of files) {
         let previewUrl: string | undefined;
@@ -729,6 +709,12 @@ export function App() {
         });
       }
       setAttachedFiles((prev) => [...prev, ...nextAttached]);
+      announce(
+        `${nextAttached.length} file dilampirkan. Tulis pesanmu lalu kirim.`
+      );
+      requestAnimationFrame(() => {
+        document.getElementById('chat-input')?.focus();
+      });
     },
     [
       lockedToolId,
@@ -1132,6 +1118,15 @@ export function App() {
         );
         return;
       }
+      const first = filesCopy[0].file;
+      if (
+        filesCopy.length === 1 &&
+        first.name.toLowerCase().endsWith('.docx')
+      ) {
+        setWordInitialFile(first);
+        lockAndOpenTool('word', false, undefined, first);
+        return;
+      }
       await ingestFiles(
         filesCopy.map((f) => f.file),
         'pdf'
@@ -1189,7 +1184,8 @@ export function App() {
       message: trimmed,
       locked_tool: lockedToolId || undefined,
       has_attachment: filesCopy.length > 0,
-      attachment_names: filesCopy.slice(0, 5).map((f) => f.name)
+      attachment_names: filesCopy.slice(0, 5).map((f) => f.name),
+      attachment_mimes: filesCopy.slice(0, 5).map((f) => f.mimeType)
     };
 
     try {
@@ -1338,6 +1334,32 @@ export function App() {
     }
   };
 
+  const openToolWithAttachedFiles = useCallback(
+    async (toolId: ToolId, spawnUserLine = true, pdfSubMode?: PdfSubMode) => {
+      if (attachedFiles.length > 0) {
+        const filesCopy = [...attachedFiles];
+        setAttachedFiles([]);
+        const firstFile = filesCopy[0].file;
+        const resolvedSub: PdfSubMode | undefined =
+          toolId === 'pdf' ? pdfSubMode || 'gabung' : undefined;
+        if (
+          toolId !== 'scan' &&
+          toolId !== 'berkas' &&
+          !(toolId === 'pdf' && resolvedSub === 'kunci')
+        ) {
+          await ingestFiles(
+            filesCopy.map((f) => f.file),
+            toolId
+          );
+        }
+        lockAndOpenTool(toolId, spawnUserLine, resolvedSub, firstFile);
+        return;
+      }
+      lockAndOpenTool(toolId, spawnUserLine, pdfSubMode);
+    },
+    [attachedFiles, ingestFiles, lockAndOpenTool]
+  );
+
   const activeEmptyReaction: MumuReactionOverride | null = useMemo(() => {
     if (isDraggingGlobal) {
       return {
@@ -1434,7 +1456,9 @@ export function App() {
                   <EmptyState
                     status={status}
                     reactionOverride={activeEmptyReaction}
-                    onSelectTool={(toolId) => lockAndOpenTool(toolId, true)}
+                    onSelectTool={(toolId) => {
+                      void openToolWithAttachedFiles(toolId, true);
+                    }}
                     onAnnounce={(txt) => announce(txt)}
                   />
                 ) : (
@@ -1747,11 +1771,11 @@ export function App() {
                 void syncStatus();
                 setQuotaDialogOpen(true);
               }}
-              onSelectSlashTool={(toolId, pdfSubMode) =>
-                lockAndOpenTool(toolId, true, pdfSubMode)
-              }
+              onSelectSlashTool={(toolId, pdfSubMode) => {
+                void openToolWithAttachedFiles(toolId, true, pdfSubMode);
+              }}
               onPickFiles={(files) => {
-                void ingestFiles(files);
+                void ingestFiles(files, 'chat');
               }}
               onRemoveAttachedFile={(id) => {
                 setAttachedFiles((prev) => {

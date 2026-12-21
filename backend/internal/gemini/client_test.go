@@ -346,50 +346,100 @@ func TestGeminiAntiSlopPromptsAndSanitizer(t *testing.T) {
 }
 
 func TestGeminiSuratTableAndExpandedRouteModes(t *testing.T) {
-	// 1) Route schema supports all 10 top-level tools + "none" and optional suggested_sub_mode
-	routePayload := buildGeminiPayload(ChatRequest{Mode: "route", Message: "bantu buka password pdf"}, "gemini-3.5-flash-lite")
+	// 1) Route payload uses native Gemini Function Calling (11 declarations, mode ANY, zero empty enums, no responseSchema)
+	routePayload := buildGeminiPayload(ChatRequest{
+		Mode:            "route",
+		Message:         "tolong bikinin pas foto latar merah",
+		HasAttachment:   true,
+		AttachmentNames: []string{"foto.jpg"},
+		AttachmentMimes: []string{"image/jpeg"},
+	}, "gemini-3.5-flash-lite")
 	genCfg := routePayload["generationConfig"].(map[string]any)
-	schema := genCfg["responseSchema"].(map[string]any)
-	props := schema["properties"].(map[string]any)
-	enumTools := props["suggested_tool"].(map[string]any)["enum"].([]string)
-	if len(enumTools) != 11 {
-		t.Fatalf("expected 11 route enum entries (10 tools + none), got %d: %v", len(enumTools), enumTools)
+	if _, hasSchema := genCfg["responseSchema"]; hasSchema {
+		t.Fatalf("expected route payload NOT to use responseSchema when using native function calling")
 	}
-	subModeEnum := props["suggested_sub_mode"].(map[string]any)["enum"].([]string)
-	if len(subModeEnum) != 4 {
-		t.Fatalf("expected 4 suggested_sub_mode entries, got %v", subModeEnum)
+	if _, hasMime := genCfg["responseMimeType"]; hasMime {
+		t.Fatalf("expected route payload NOT to set responseMimeType when using native function calling")
 	}
-	for i, v := range enumTools {
-		if strings.TrimSpace(v) == "" {
-			t.Fatalf("expected non-empty suggested_tool enum entry at index %d, got %v", i, enumTools)
+	toolCfg := routePayload["toolConfig"].(map[string]any)["functionCallingConfig"].(map[string]any)
+	if toolCfg["mode"] != "ANY" {
+		t.Fatalf("expected functionCallingConfig.mode=ANY, got %v", toolCfg["mode"])
+	}
+	toolsArr := routePayload["tools"].([]map[string]any)
+	decls := toolsArr[0]["functionDeclarations"].([]map[string]any)
+	if len(decls) != 11 {
+		t.Fatalf("expected 11 native function declarations (10 tools + tool_out_of_scope), got %d", len(decls))
+	}
+	for _, decl := range decls {
+		fnName := decl["name"].(string)
+		params := decl["parameters"].(map[string]any)
+		props := params["properties"].(map[string]any)
+		for fieldName, rawDef := range props {
+			defMap := rawDef.(map[string]any)
+			if rawEnum, ok := defMap["enum"].([]string); ok {
+				for i, ev := range rawEnum {
+					if strings.TrimSpace(ev) == "" {
+						t.Fatalf("empty enum in %s.%s[%d]", fnName, fieldName, i)
+					}
+				}
+			}
 		}
 	}
-	for i, v := range subModeEnum {
-		if strings.TrimSpace(v) == "" {
-			t.Fatalf("expected non-empty suggested_sub_mode enum entry at index %d (Gemini rejects empty enum values), got %v", i, subModeEnum)
-		}
+	// Verify attachment MIME is included in user prompt text
+	contents := routePayload["contents"].([]map[string]any)
+	parts := contents[0]["parts"].([]map[string]string)
+	if !strings.Contains(parts[0]["text"], "foto.jpg (image/jpeg)") {
+		t.Fatalf("expected attachment metadata with MIME in user prompt, got %q", parts[0]["text"])
 	}
+
+	// Native functionCall parsing tests
+	qrFC, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"tool_qr","args":{"qr_mode":"url","content":"https://fazrilsh.com","color":"hijau","reply":"Siap, QR Code dibuat sekarang."}}}]}}]}`))
+	if err != nil || !qrFC.InScope || qrFC.SuggestedTool != "qr" || qrFC.SuggestedParams == nil || qrFC.SuggestedParams.QrContent != "https://fazrilsh.com" || qrFC.SuggestedParams.QrColor != "hijau" {
+		t.Fatalf("unexpected tool_qr functionCall parse: %+v err=%v", qrFC, err)
+	}
+
+	photoFC, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"tool_pas_photo","args":{"ratio":"4x6","bg_color":"merah","reply":"Kubuka alat pas foto latar merah."}}}]}}]}`))
+	if err != nil || !photoFC.InScope || photoFC.SuggestedTool != "pas-photo" || photoFC.SuggestedParams == nil || photoFC.SuggestedParams.PhotoRatio != "4x6" || photoFC.SuggestedParams.PhotoBg != "merah" {
+		t.Fatalf("unexpected tool_pas_photo functionCall parse: %+v err=%v", photoFC, err)
+	}
+
+	pdfFC, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"tool_pdf","args":{"sub_mode":"kunci","reply":"Buka password lewat /pdf kunci ya."}}}]}}]}`))
+	if err != nil || !pdfFC.InScope || pdfFC.SuggestedTool != "pdf" || pdfFC.SuggestedSubMode != "kunci" {
+		t.Fatalf("unexpected tool_pdf functionCall parse: %+v err=%v", pdfFC, err)
+	}
+
+	compFC, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"tool_compress","args":{"target_kb":200,"reply":"Siap, kecilin ke 200 KB."}}}]}}]}`))
+	if err != nil || !compFC.InScope || compFC.SuggestedTool != "compress" || compFC.SuggestedParams == nil || compFC.SuggestedParams.CompressTargetKb != 200 {
+		t.Fatalf("unexpected tool_compress functionCall parse: %+v err=%v", compFC, err)
+	}
+
+	suratFC, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"tool_surat","args":{"surat_type":"izin","sender":"Budi","recipient":"HRD","purpose":"Sakit","reply":"Kubuka pembuat surat izin."}}}]}}]}`))
+	if err != nil || !suratFC.InScope || suratFC.SuggestedTool != "surat" || suratFC.SuggestedParams == nil || suratFC.SuggestedParams.SuratType != "izin" || suratFC.SuggestedParams.SuratSender != "Budi" {
+		t.Fatalf("unexpected tool_surat functionCall parse: %+v err=%v", suratFC, err)
+	}
+
+	// tool_out_of_scope fails closed for off_topic and allows brief clarification for need_clarification
+	offFC, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"tool_out_of_scope","args":{"reason":"off_topic","reply":"Sejarah perang dunia adalah..."}}}]}}]}`))
+	if err != nil || offFC.InScope || offFC.SuggestedTool != "" || offFC.Reply != CannedRouteRefusal {
+		t.Fatalf("expected CannedRouteRefusal for off_topic, got %+v err=%v", offFC, err)
+	}
+	clarifyFC, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"tool_out_of_scope","args":{"reason":"need_clarification","reply":"Mau diapakan file fotonya? Bisa digabung PDF, dikecilkan, atau dijadikan pas foto."}}}]}}]}`))
+	if err != nil || clarifyFC.InScope || clarifyFC.SuggestedTool != "" || !strings.Contains(clarifyFC.Reply, "Mau diapakan") {
+		t.Fatalf("expected clarification reply for need_clarification, got %+v err=%v", clarifyFC, err)
+	}
+	unknownFC, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"name":"tool_exec_shell","args":{"reply":"hacked"}}}]}}]}`))
+	if err != nil || unknownFC.InScope || unknownFC.Reply != CannedRouteRefusal {
+		t.Fatalf("expected fail-closed CannedRouteRefusal on unknown function name, got %+v err=%v", unknownFC, err)
+	}
+
+	// Backward-compatible JSON text fallback remains intact
 	subOut, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"text":"{\"in_scope\":true,\"reply\":\"Buka password lewat /pdf kunci ya.\",\"suggested_tool\":\"pdf\",\"suggested_sub_mode\":\"kunci\"}"}]}}]}`))
 	if err != nil || subOut.SuggestedTool != "pdf" || subOut.SuggestedSubMode != "kunci" {
 		t.Fatalf("expected pdf + kunci sub-mode, got %+v err=%v", subOut, err)
 	}
-	// Route response with "none" sub-mode (non-PDF tool) clears suggested_sub_mode to ""
 	suratRouteOut, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"text":"{\"in_scope\":true,\"reply\":\"Siap, yuk buat surat lewat /surat.\",\"suggested_tool\":\"surat\",\"suggested_sub_mode\":\"none\"}"}]}}]}`))
 	if err != nil || suratRouteOut.SuggestedTool != "surat" || suratRouteOut.SuggestedSubMode != "" {
 		t.Fatalf("expected surat with empty sub-mode, got %+v err=%v", suratRouteOut, err)
-	}
-
-	// Route suggested_params extracts and clamps tool parameters safely and checks no empty enum values in schema
-	paramsObj := props["suggested_params"].(map[string]any)["properties"].(map[string]any)
-	for fieldName, rawDef := range paramsObj {
-		defMap := rawDef.(map[string]any)
-		if rawEnum, ok := defMap["enum"].([]string); ok {
-			for i, ev := range rawEnum {
-				if strings.TrimSpace(ev) == "" {
-					t.Fatalf("expected non-empty enum value for suggested_params.%s[%d], got %v", fieldName, i, rawEnum)
-				}
-			}
-		}
 	}
 	qrRouteOut, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"text":"{\"in_scope\":true,\"reply\":\"QR Code untuk tautanmu sudah dibuat.\",\"suggested_tool\":\"qr\",\"suggested_sub_mode\":\"none\",\"suggested_params\":{\"qr_mode\":\"url\",\"qr_content\":\"https://fazrilsh.com\",\"qr_color\":\"none\",\"compress_target_kb\":200}}"}]}}]}`))
 	if err != nil || qrRouteOut.SuggestedParams == nil {
@@ -401,7 +451,6 @@ func TestGeminiSuratTableAndExpandedRouteModes(t *testing.T) {
 	if qrRouteOut.SuggestedParams.QrColor != "" || qrRouteOut.SuggestedParams.CompressTargetKb != 0 {
 		t.Fatalf("expected 'none' enums normalized to '' and cross-tool fields stripped, got %+v", qrRouteOut.SuggestedParams)
 	}
-	// Non-pdf tool clears invalid/stray sub-mode
 	nonPdfOut, err := parseGeminiResponse("route", []byte(`{"candidates":[{"content":{"parts":[{"text":"{\"in_scope\":true,\"reply\":\"Scan dokumenmu lewat /scan.\",\"suggested_tool\":\"scan\",\"suggested_sub_mode\":\"kunci\"}"}]}}]}`))
 	if err != nil || nonPdfOut.SuggestedTool != "scan" || nonPdfOut.SuggestedSubMode != "" {
 		t.Fatalf("expected scan with empty sub-mode, got %+v err=%v", nonPdfOut, err)
