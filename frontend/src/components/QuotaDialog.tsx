@@ -1,13 +1,11 @@
 import { useEffect, useRef } from 'react';
-import type { AppStatusResponse } from '../types/tools';
 
 interface QuotaDialogProps {
   open: boolean;
-  status: AppStatusResponse;
   onClose: () => void;
 }
 
-export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
+export function QuotaDialog({ open, onClose }: QuotaDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
@@ -67,7 +65,7 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
               id="quota-dialog-title"
               className="text-lg font-bold tracking-tight"
             >
-              Status &amp; Privasi
+              Status &amp; Privacy
             </h2>
             <p
               className="text-[0.8125rem] mt-0.5 leading-relaxed"
@@ -98,41 +96,7 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
           </button>
         </div>
 
-        <div
-          className="flex flex-col gap-2.5 p-3.5 rounded-[12px]"
-          style={{
-            background: 'var(--bg-canvas)',
-            border: '1px solid var(--border-subtle)'
-          }}
-        >
-          <div className="flex items-center justify-between text-xs font-semibold">
-            <span>Status Fitur AI (/cv, /surat, Tabel)</span>
-            <span
-              className="font-mono-tabular px-2 py-0.5 rounded-[6px]"
-              id="modal-ai-status"
-              style={{
-                background: status.ai_global_exhausted
-                  ? 'var(--warn-bg)'
-                  : 'var(--accent-soft)',
-                color: status.ai_global_exhausted
-                  ? 'var(--warn-fg)'
-                  : 'var(--accent)'
-              }}
-            >
-              {status.ai_global_exhausted ? 'Istirahat s.d. 15.00 WIB' : 'Siap Dipakai'}
-            </span>
-          </div>
-
-          <p
-            className="text-xs leading-relaxed"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
-            Tidak ada batasan kuota pribadi. Fitur AI hanya berhenti sementara jika
-            kapasitas global harian penuh dan aktif lagi otomatis jam 15.00 WIB.
-          </p>
-        </div>
-
-        <div className="text-xs leading-relaxed space-y-1.5" style={{ color: 'var(--ink-secondary)' }}>
+        <div className="text-xs leading-relaxed space-y-2" style={{ color: 'var(--ink-secondary)' }}>
           <p>
             <strong style={{ color: 'var(--ink-primary)' }}>
               Hapus otomatis 1 menit:
@@ -144,6 +108,10 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
             <strong style={{ color: 'var(--ink-primary)' }}>Tanpa VPN:</strong>{' '}
             Supaya tetap gratis buat semua orang, matikan VPN sebelum memakai
             alat di sini.
+          </p>
+          <p>
+            Fitur AI (/cv, /surat, Tabel) hanya berhenti sementara sampai jam
+            15.00 WIB jika kapasitas pemakaian global lagi penuh.
           </p>
         </div>
 

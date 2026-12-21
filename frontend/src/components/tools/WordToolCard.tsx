@@ -156,32 +156,34 @@ export function WordToolCard({
       </div>
 
       <div
-        className="mt-3 p-3 rounded-[10px] flex items-center gap-3"
+        className="mt-3 p-3 rounded-[10px] flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3"
         style={{ background: 'var(--bg-muted)' }}
       >
-        <button
-          type="button"
-          className="thumb-btn"
-          onClick={() => onOpenWorkbench({ type: 'word', msgId: msg.id, config })}
-          aria-label="Lihat gambaran margin Word"
-        >
-          <SamplePageSvg kind="doc" size="thumb" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-            File Word saat ini
-          </div>
-          <div className="text-sm font-semibold truncate">
-            {selectedFile
-              ? `${selectedFile.name} (${formatBytesCompact(selectedFile.size)})`
-              : rawText.trim()
-                ? 'Menggunakan teks yang ditempel'
-                : 'Belum ada file dipilih'}
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <button
+            type="button"
+            className="thumb-btn"
+            onClick={() => onOpenWorkbench({ type: 'word', msgId: msg.id, config })}
+            aria-label="Lihat gambaran margin Word"
+          >
+            <SamplePageSvg kind="doc" size="thumb" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
+              File Word saat ini
+            </div>
+            <div className="text-sm font-semibold truncate">
+              {selectedFile
+                ? `${selectedFile.name} (${formatBytesCompact(selectedFile.size)})`
+                : rawText.trim()
+                  ? 'Menggunakan teks yang ditempel'
+                  : 'Belum ada file dipilih'}
+            </div>
           </div>
         </div>
         <button
           type="button"
-          className="btn-secondary btn-sm shrink-0"
+          className="btn-secondary btn-sm w-full sm:w-auto sm:shrink-0"
           onClick={() => fileInputRef.current?.click()}
         >
           Pilih File

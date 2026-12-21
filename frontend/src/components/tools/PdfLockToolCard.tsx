@@ -270,38 +270,40 @@ export function PdfLockToolCard({
       </div>
 
       <div
-        className="mt-3 p-3 rounded-[10px] flex items-center gap-3"
+        className="mt-3 p-3 rounded-[10px] flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3"
         style={{ background: 'var(--bg-muted)' }}
       >
-        <div
-          className="w-12 h-14 rounded-[8px] overflow-hidden border shrink-0"
-          style={{ borderColor: 'var(--border-control)' }}
-        >
-          <FileThumbnailInner
-            file={{
-              name: file?.name || 'dokumen.pdf',
-              sizeBytes: file?.size || 0,
-              mimeType: file ? 'application/pdf' : '',
-              sampleKind: 'doc'
-            }}
-          />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold truncate">
-            {file ? file.name : 'Belum ada file PDF dipilih'}
-          </div>
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <div
-            className="text-xs font-mono-tabular mt-0.5"
-            style={{ color: 'var(--ink-secondary)' }}
+            className="w-12 h-14 rounded-[8px] overflow-hidden border shrink-0"
+            style={{ borderColor: 'var(--border-control)' }}
           >
-            {file
-              ? formatBytesCompact(file.size)
-              : 'Pilih dokumen PDF (maks 25 MB)'}
+            <FileThumbnailInner
+              file={{
+                name: file?.name || 'dokumen.pdf',
+                sizeBytes: file?.size || 0,
+                mimeType: file ? 'application/pdf' : '',
+                sampleKind: 'doc'
+              }}
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold truncate">
+              {file ? file.name : 'Belum ada file PDF dipilih'}
+            </div>
+            <div
+              className="text-xs font-mono-tabular mt-0.5"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              {file
+                ? formatBytesCompact(file.size)
+                : 'Pilih dokumen PDF (maks 25 MB)'}
+            </div>
           </div>
         </div>
         <button
           type="button"
-          className="btn-secondary btn-sm shrink-0"
+          className="btn-secondary btn-sm w-full sm:w-auto sm:shrink-0"
           onClick={() => fileInputRef.current?.click()}
         >
           {file ? 'Ganti PDF' : 'Pilih PDF'}

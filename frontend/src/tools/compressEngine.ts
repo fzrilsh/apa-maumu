@@ -132,6 +132,21 @@ async function binarySearchImageQuality(
   return bestUnderTarget || smallestBlob;
 }
 
+function buildOptimalResult(
+  file: File,
+  updatedQuota?: CompressResult['updatedQuota']
+): CompressResult {
+  return {
+    blob: file,
+    fileName: file.name,
+    originalBytes: file.size,
+    compressedBytes: file.size,
+    savedPercent: 0,
+    alreadyOptimal: true,
+    updatedQuota
+  };
+}
+
 async function compressImageInBrowser(
   file: File,
   level: CompressLevel,
@@ -139,6 +154,10 @@ async function compressImageInBrowser(
 ): Promise<CompressResult> {
   if (typeof document === 'undefined') {
     throw new Error('Kompresi gambar hanya bisa dijalankan di browser.');
+  }
+
+  if (targetMaxBytes && targetMaxBytes > 0 && file.size <= targetMaxBytes) {
+    return buildOptimalResult(file);
   }
 
   const profile = COMPRESS_PROFILES[level] || COMPRESS_PROFILES.seimbang;
@@ -189,7 +208,7 @@ async function compressImageInBrowser(
       );
 
       if (bestBlob.size > targetMaxBytes) {
-        const scaleSteps = [0.85, 0.7, 0.55, 0.4, 0.3];
+        const scaleSteps = [0.85, 0.7, 0.55, 0.4, 0.3, 0.2];
         for (const s of scaleSteps) {
           const canvas = renderScaled(s);
           const candidate = await binarySearchImageQuality(
@@ -209,6 +228,33 @@ async function compressImageInBrowser(
         }
       }
 
+      if (
+        (bestBlob.size > targetMaxBytes || bestBlob.size >= file.size) &&
+        outputMime === 'image/jpeg'
+      ) {
+        for (const s of [1, 0.7, 0.45]) {
+          const webpCanvas = renderScaled(s);
+          const webpCandidate = await binarySearchImageQuality(
+            webpCanvas,
+            'image/webp',
+            targetMaxBytes,
+            0.25,
+            0.88,
+            7
+          );
+          if (webpCandidate.size < bestBlob.size) {
+            bestBlob = webpCandidate;
+          }
+          if (bestBlob.size <= targetMaxBytes && bestBlob.size < file.size) {
+            break;
+          }
+        }
+      }
+
+      if (bestBlob.size >= file.size) {
+        return buildOptimalResult(file);
+      }
+
       const finalExt = bestBlob.type === 'image/webp' ? 'webp' : outputExt;
       return {
         blob: bestBlob,
@@ -219,38 +265,54 @@ async function compressImageInBrowser(
       };
     }
 
-    const canvas = renderScaled(baseScale);
-    let blob = await canvasToBlob(canvas, outputMime, profile.quality);
+    const baseCanvas = renderScaled(baseScale);
+    let bestBlob = await canvasToBlob(baseCanvas, outputMime, profile.quality);
 
-    if (blob.size >= file.size && outputMime === 'image/jpeg') {
-      const webpFallback = await canvasToBlob(
-        canvas,
-        'image/webp',
-        Math.max(0.32, profile.quality - 0.1)
+    const considerCandidate = (candidate: Blob) => {
+      if (candidate.size < bestBlob.size) {
+        bestBlob = candidate;
+      }
+    };
+
+    if (bestBlob.size >= file.size && outputMime === 'image/jpeg') {
+      considerCandidate(
+        await canvasToBlob(baseCanvas, 'image/webp', Math.max(0.32, profile.quality - 0.1))
       );
-      if (webpFallback.size < blob.size) {
-        blob = webpFallback;
+    }
+
+    if (bestBlob.size >= file.size) {
+      for (const q of [0.35, 0.25]) {
+        considerCandidate(await canvasToBlob(baseCanvas, outputMime, q));
+        if (outputMime === 'image/jpeg') {
+          considerCandidate(await canvasToBlob(baseCanvas, 'image/webp', q));
+        }
       }
     }
 
-    if (blob.size >= file.size && profile.quality > 0.35) {
-      const tighterBlob = await canvasToBlob(
-        canvas,
-        blob.type || outputMime,
-        Math.max(0.3, profile.quality - 0.18)
-      );
-      if (tighterBlob.size < blob.size) {
-        blob = tighterBlob;
+    if (bestBlob.size >= file.size) {
+      for (const s of [0.85, 0.7]) {
+        const downCanvas = renderScaled(baseScale * s);
+        considerCandidate(
+          await canvasToBlob(downCanvas, outputMime, Math.min(profile.quality, 0.5))
+        );
+        if (outputMime === 'image/jpeg') {
+          considerCandidate(await canvasToBlob(downCanvas, 'image/webp', 0.45));
+        }
+        if (bestBlob.size < file.size) break;
       }
     }
 
-    const finalExt = blob.type === 'image/webp' ? 'webp' : outputExt;
+    if (bestBlob.size >= file.size) {
+      return buildOptimalResult(file);
+    }
+
+    const finalExt = bestBlob.type === 'image/webp' ? 'webp' : outputExt;
     return {
-      blob,
+      blob: bestBlob,
       fileName: buildCompressedName(file.name, finalExt),
       originalBytes: file.size,
-      compressedBytes: blob.size,
-      savedPercent: calcSavedPercent(file.size, blob.size)
+      compressedBytes: bestBlob.size,
+      savedPercent: calcSavedPercent(file.size, bestBlob.size)
     };
   } finally {
     decoded.cleanup();
@@ -347,16 +409,11 @@ export async function compressFile(
   if (isPdf) {
     if (targetMaxBytes && targetMaxBytes > 0) {
       if (file.size <= targetMaxBytes) {
-        return {
-          blob: file,
-          fileName: file.name,
-          originalBytes: file.size,
-          compressedBytes: file.size,
-          savedPercent: 0
-        };
+        return buildOptimalResult(file);
       }
 
       let bestResult: CompressResult | null = null;
+      let latestQuota: CompressResult['updatedQuota'] = undefined;
       const levelsToTry: CompressLevel[] = ['seimbang', 'maksimal'];
 
       for (const lv of levelsToTry) {
@@ -364,6 +421,7 @@ export async function compressFile(
           const workerRes = await compressPdf(file, lv, turnstileToken);
           const blob = await downloadRemoteBlob(workerRes.download_url);
           const originalBytes = workerRes.original_bytes || file.size;
+          latestQuota = workerRes.quota;
 
           if (!bestResult || blob.size < bestResult.compressedBytes) {
             if (bestResult?.remoteJob?.deleteUrl) {
@@ -388,7 +446,7 @@ export async function compressFile(
             deleteRemoteFile(workerRes.delete_url).catch(() => {});
           }
 
-          if (blob.size <= targetMaxBytes) {
+          if (blob.size <= targetMaxBytes && blob.size < file.size) {
             return bestResult;
           }
         } catch {
@@ -404,24 +462,59 @@ export async function compressFile(
           if (bestResult?.remoteJob?.deleteUrl) {
             deleteRemoteFile(bestResult.remoteJob.deleteUrl).catch(() => {});
           }
-          return {
+          bestResult = {
             blob: fallbackBlob,
             fileName: buildCompressedName(file.name, 'pdf'),
             originalBytes: file.size,
             compressedBytes: fallbackBlob.size,
-            savedPercent: calcSavedPercent(file.size, fallbackBlob.size)
+            savedPercent: calcSavedPercent(file.size, fallbackBlob.size),
+            updatedQuota: latestQuota
           };
         }
       }
 
-      if (bestResult) {
+      if (bestResult && bestResult.compressedBytes < file.size) {
         return bestResult;
       }
+
+      if (bestResult?.remoteJob?.deleteUrl) {
+        deleteRemoteFile(bestResult.remoteJob.deleteUrl).catch(() => {});
+      }
+      return buildOptimalResult(file, bestResult?.updatedQuota ?? latestQuota);
     }
 
     const workerRes = await compressPdf(file, level, turnstileToken);
     const blob = await downloadRemoteBlob(workerRes.download_url);
     const originalBytes = workerRes.original_bytes || file.size;
+
+    if (blob.size >= file.size) {
+      if (level === 'maksimal' && typeof document !== 'undefined') {
+        try {
+          const sourceBytes = new Uint8Array(await file.arrayBuffer());
+          const fallbackBlob = await compressPdfClientFallback(
+            sourceBytes,
+            Math.max(1, file.size - 1)
+          );
+          if (fallbackBlob.size < file.size) {
+            deleteRemoteFile(workerRes.delete_url).catch(() => {});
+            return {
+              blob: fallbackBlob,
+              fileName: buildCompressedName(file.name, 'pdf'),
+              originalBytes: file.size,
+              compressedBytes: fallbackBlob.size,
+              savedPercent: calcSavedPercent(file.size, fallbackBlob.size),
+              updatedQuota: workerRes.quota
+            };
+          }
+        } catch {
+          // Fall back to keeping original file
+        }
+      }
+
+      deleteRemoteFile(workerRes.delete_url).catch(() => {});
+      return buildOptimalResult(file, workerRes.quota);
+    }
+
     return {
       blob,
       fileName: workerRes.filename || buildCompressedName(file.name, 'pdf'),

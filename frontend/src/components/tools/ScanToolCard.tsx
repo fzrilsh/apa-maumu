@@ -279,7 +279,7 @@ export function ScanToolCard({
       </div>
 
       <div
-        className="mt-3 p-3 rounded-[10px] flex flex-wrap items-center justify-between gap-3"
+        className="mt-3 p-3 rounded-[10px] flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
         style={{ background: 'var(--bg-muted)' }}
       >
         <div className="min-w-0 flex-1">
@@ -295,11 +295,11 @@ export function ScanToolCard({
               : 'Mendukung foto JPG, PNG, atau WebP'}
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-col gap-2 w-full sm:flex-row sm:items-center sm:w-auto sm:shrink-0">
           {file && (
             <button
               type="button"
-              className="btn-secondary btn-sm"
+              className="btn-secondary btn-sm w-full sm:w-auto"
               onClick={() => {
                 setCorners(detectDefaultCorners());
                 onAnnounce('Posisi sudut dikembalikan ke awal.');
@@ -310,7 +310,7 @@ export function ScanToolCard({
           )}
           <button
             type="button"
-            className="btn-secondary btn-sm"
+            className="btn-secondary btn-sm w-full sm:w-auto"
             onClick={() => fileInputRef.current?.click()}
           >
             {file ? 'Ganti Foto' : 'Pilih Foto'}

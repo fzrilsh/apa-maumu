@@ -172,95 +172,97 @@ export function CvToolCard({
         className="mt-3 p-3 rounded-[10px] space-y-2.5"
         style={{ background: 'var(--bg-muted)' }}
       >
-        <div className="flex items-center gap-3">
-          {uploadedFile ? (
-            <button
-              type="button"
-              className="thumb-btn thumb-btn-lg"
-              onClick={() =>
-                onOpenWorkbench({
-                  type: 'file-preview',
-                  msgId: msg.id,
-                  file: {
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            {uploadedFile ? (
+              <button
+                type="button"
+                className="thumb-btn thumb-btn-lg"
+                onClick={() =>
+                  onOpenWorkbench({
+                    type: 'file-preview',
+                    msgId: msg.id,
+                    file: {
+                      name: uploadedFile.name,
+                      sizeBytes: uploadedFile.size,
+                      mimeType: uploadedFile.type,
+                      previewUrl: cvUploadState.previewUrl,
+                      textSnippet: cvInput.existingCvText?.slice(0, 600),
+                      sampleKind: 'doc'
+                    }
+                  })
+                }
+                aria-label={`Lihat pratinjau ${uploadedFile.name}`}
+              >
+                <FileThumbnailInner
+                  file={{
                     name: uploadedFile.name,
                     sizeBytes: uploadedFile.size,
                     mimeType: uploadedFile.type,
                     previewUrl: cvUploadState.previewUrl,
                     textSnippet: cvInput.existingCvText?.slice(0, 600),
                     sampleKind: 'doc'
-                  }
-                })
-              }
-              aria-label={`Lihat pratinjau ${uploadedFile.name}`}
-            >
-              <FileThumbnailInner
-                file={{
-                  name: uploadedFile.name,
-                  sizeBytes: uploadedFile.size,
-                  mimeType: uploadedFile.type,
-                  previewUrl: cvUploadState.previewUrl,
-                  textSnippet: cvInput.existingCvText?.slice(0, 600),
-                  sampleKind: 'doc'
+                  }}
+                />
+              </button>
+            ) : (
+              <span
+                className="w-12 h-12 rounded-[8px] flex items-center justify-center shrink-0"
+                style={{
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                  color: 'var(--accent)'
                 }}
-              />
-            </button>
-          ) : (
-            <span
-              className="w-12 h-12 rounded-[8px] flex items-center justify-center shrink-0"
-              style={{
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--accent)'
-              }}
-              aria-hidden="true"
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-                <path d="M14 2v6h6" />
-                <path d="M8 13h8M8 17h5" />
-              </svg>
-            </span>
-          )}
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 2v6h6" />
+                  <path d="M8 13h8M8 17h5" />
+                </svg>
+              </span>
+            )}
 
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold truncate">
-              {uploadedFile
-                ? uploadedFile.name
-                : 'Punya CV lama? Unggah di sini (opsional)'}
-            </div>
-            <div
-              className="text-xs font-mono-tabular mt-0.5"
-              style={{ color: 'var(--ink-secondary)' }}
-            >
-              {uploadedFile
-                ? [
-                    formatBytesCompact(uploadedFile.size),
-                    cvUploadState.pageCount
-                      ? `${cvUploadState.pageCount} hal`
-                      : '',
-                    typeof cvUploadState.charCount === 'number'
-                      ? `${cvUploadState.charCount.toLocaleString('id-ID')} karakter terbaca`
-                      : ''
-                  ]
-                    .filter(Boolean)
-                    .join(' | ')
-                : 'Mendukung PDF (maks 10 hal / 18.000 karakter), Word (.docx), foto CV, atau file teks'}
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold truncate">
+                {uploadedFile
+                  ? uploadedFile.name
+                  : 'Punya CV lama? Unggah di sini (opsional)'}
+              </div>
+              <div
+                className="text-xs font-mono-tabular mt-0.5"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                {uploadedFile
+                  ? [
+                      formatBytesCompact(uploadedFile.size),
+                      cvUploadState.pageCount
+                        ? `${cvUploadState.pageCount} hal`
+                        : '',
+                      typeof cvUploadState.charCount === 'number'
+                        ? `${cvUploadState.charCount.toLocaleString('id-ID')} karakter terbaca`
+                        : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' | ')
+                  : 'Mendukung PDF (maks 10 hal / 18.000 karakter), Word (.docx), foto CV, atau file teks'}
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 w-full sm:w-auto sm:shrink-0">
             <button
               type="button"
-              className="btn-secondary btn-sm"
+              className="btn-secondary btn-sm flex-1 sm:flex-none"
               disabled={cvUploadState.extracting || msg.status === 'loading'}
               onClick={() => fileInputRef.current?.click()}
             >
@@ -269,7 +271,7 @@ export function CvToolCard({
             {uploadedFile && (
               <button
                 type="button"
-                className="btn-icon-danger"
+                className="btn-icon-danger shrink-0"
                 disabled={cvUploadState.extracting || msg.status === 'loading'}
                 onClick={onClearCvFile}
                 aria-label={`Hapus file CV ${uploadedFile.name}`}

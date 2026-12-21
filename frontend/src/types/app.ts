@@ -20,6 +20,7 @@ export interface ChainAction {
   label: string;
   targetTool: ToolId;
   pdfSubMode?: PdfSubMode;
+  presetTargetKb?: number;
 }
 
 export interface ResultFileArtifact {

@@ -11,7 +11,16 @@ export interface CompressState {
   file?: File;
   previewUrl?: string;
   level: CompressLevel;
+  mode?: 'preset' | 'target';
+  targetKb?: number;
 }
+
+const TARGET_KB_PRESETS = [
+  { kb: 200, label: '200 KB' },
+  { kb: 500, label: '500 KB' },
+  { kb: 1024, label: '1 MB' },
+  { kb: 2048, label: '2 MB' }
+];
 
 interface CompressToolCardProps {
   msg: ToolCardMessage;
@@ -47,6 +56,8 @@ export function CompressToolCard({
   const [localError, setLocalError] = useState<string | null>(null);
 
   const file = compressState.file;
+  const compressMode = compressState.mode || 'preset';
+  const targetKb = compressState.targetKb ?? 200;
   const isPdf =
     file?.type === 'application/pdf' ||
     file?.name.toLowerCase().endsWith('.pdf');
@@ -56,6 +67,8 @@ export function CompressToolCard({
       setLocalError('Pilih foto atau dokumen PDF dulu ya sebelum dikecilkan.');
       return;
     }
+    const targetMaxBytes =
+      compressMode === 'target' ? Math.max(20, targetKb) * 1024 : undefined;
     setLocalError(null);
 
     onUpdateMessage(msg.id, (prev) => ({
@@ -89,11 +102,21 @@ export function CompressToolCard({
 
       let res;
       try {
-        res = await compressFile(file, compressState.level, token);
+        res = await compressFile(
+          file,
+          compressState.level,
+          token,
+          targetMaxBytes
+        );
       } catch (err) {
         if (err instanceof ApiError && err.turnstileRequired) {
           token = await onRequestTurnstile();
-          res = await compressFile(file, compressState.level, token);
+          res = await compressFile(
+            file,
+            compressState.level,
+            token,
+            targetMaxBytes
+          );
         } else {
           throw err;
         }
@@ -103,12 +126,18 @@ export function CompressToolCard({
         onQuotaUpdated(res.updatedQuota);
       }
 
+      const keptOriginal =
+        res.alreadyOptimal || res.compressedBytes >= res.originalBytes;
+      const metaText = keptOriginal
+        ? `File sudah optimal (${formatBytesCompact(res.originalBytes)}), ukuran tetap dipertahankan.`
+        : `Turun dari ${formatBytesCompact(res.originalBytes)} jadi ${formatBytesCompact(res.compressedBytes)} (hemat ${Math.max(0, Math.round(res.savedPercent))}%)`;
+
       onUpdateMessage(msg.id, (prev) => ({
         ...prev,
         status: 'done',
         result: {
           fileName: res.fileName,
-          meta: `Turun dari ${formatBytesCompact(res.originalBytes)} jadi ${formatBytesCompact(res.compressedBytes)} (hemat ${Math.max(0, Math.round(res.savedPercent))}%)`,
+          meta: metaText,
           primaryBlob: res.blob,
           primaryLabel: 'File',
           ttlSeconds: res.remoteJob?.ttlSeconds ?? 60,
@@ -120,7 +149,7 @@ export function CompressToolCard({
             : undefined
         }
       }));
-      onAnnounce(`Berhasil! ${res.fileName} sudah dikecilkan.`);
+      onAnnounce(`Berhasil! ${res.fileName} sudah diproses.`);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'VPN_OR_TOR_BLOCKED') {
         onVpnBlocked(err.message);
@@ -150,55 +179,57 @@ export function CompressToolCard({
       </div>
 
       <div
-        className="mt-3 p-3 rounded-[10px] flex items-center gap-3"
+        className="mt-3 p-3 rounded-[10px] flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3"
         style={{ background: 'var(--bg-muted)' }}
       >
-        <button
-          type="button"
-          className="thumb-btn thumb-btn-lg"
-          disabled={!file}
-          onClick={() => {
-            if (!file) return;
-            onOpenWorkbench({
-              type: 'file-preview',
-              msgId: msg.id,
-              file: {
-                name: file.name,
-                sizeBytes: file.size,
-                mimeType: file.type,
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <button
+            type="button"
+            className="thumb-btn thumb-btn-lg"
+            disabled={!file}
+            onClick={() => {
+              if (!file) return;
+              onOpenWorkbench({
+                type: 'file-preview',
+                msgId: msg.id,
+                file: {
+                  name: file.name,
+                  sizeBytes: file.size,
+                  mimeType: file.type,
+                  previewUrl: compressState.previewUrl,
+                  sampleKind: isPdf ? 'signature' : 'doc'
+                }
+              });
+            }}
+            aria-label={file ? `Lihat pratinjau ${file.name}` : 'Belum ada file'}
+          >
+            <FileThumbnailInner
+              file={{
+                name: file?.name || 'contoh.pdf',
+                sizeBytes: file?.size || 0,
+                mimeType: file?.type || '',
                 previewUrl: compressState.previewUrl,
                 sampleKind: isPdf ? 'signature' : 'doc'
-              }
-            });
-          }}
-          aria-label={file ? `Lihat pratinjau ${file.name}` : 'Belum ada file'}
-        >
-          <FileThumbnailInner
-            file={{
-              name: file?.name || 'contoh.pdf',
-              sizeBytes: file?.size || 0,
-              mimeType: file?.type || '',
-              previewUrl: compressState.previewUrl,
-              sampleKind: isPdf ? 'signature' : 'doc'
-            }}
-          />
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold truncate">
-            {file ? file.name : 'Belum ada file dipilih'}
-          </div>
-          <div
-            className="text-xs font-mono-tabular"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
-            {file
-              ? `Ukuran awal ${formatBytesCompact(file.size)}`
-              : 'Pilih foto atau PDF (maks 25 MB per file)'}
+              }}
+            />
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold truncate">
+              {file ? file.name : 'Belum ada file dipilih'}
+            </div>
+            <div
+              className="text-xs font-mono-tabular"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              {file
+                ? `Ukuran awal ${formatBytesCompact(file.size)}`
+                : 'Pilih foto atau PDF (maks 25 MB per file)'}
+            </div>
           </div>
         </div>
         <button
           type="button"
-          className="btn-secondary btn-sm shrink-0"
+          className="btn-secondary btn-sm w-full sm:w-auto sm:shrink-0"
           onClick={() => fileInputRef.current?.click()}
         >
           {file ? 'Ganti File' : 'Pilih File'}
@@ -231,33 +262,120 @@ export function CompressToolCard({
         </p>
       )}
 
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        {(
-          [
-            { id: 'ringan', title: 'Ringan', desc: 'Tetap tajam' },
-            { id: 'seimbang', title: 'Pas', desc: 'Disarankan' },
-            { id: 'maksimal', title: 'Kecil Pol', desc: 'Paling hemat' }
-          ] as const
-        ).map((lv) => (
-          <button
-            key={lv.id}
-            type="button"
-            className="preset-btn text-center !py-2"
-            aria-pressed={compressState.level === lv.id}
-            onClick={() =>
-              onChangeCompressState({ ...compressState, level: lv.id })
-            }
-          >
-            <span className="block text-sm font-semibold">{lv.title}</span>
-            <span
-              className="block text-[0.75rem]"
-              style={{ color: 'var(--ink-secondary)' }}
-            >
-              {lv.desc}
-            </span>
-          </button>
-        ))}
+      <div
+        className="mt-3 grid grid-cols-2 gap-2"
+        role="tablist"
+        aria-label="Cara mengecilkan ukuran file"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={compressMode === 'preset'}
+          aria-pressed={compressMode === 'preset'}
+          onClick={() =>
+            onChangeCompressState({ ...compressState, mode: 'preset' })
+          }
+          className="preset-btn text-center !py-2 text-xs sm:text-sm font-semibold"
+        >
+          Pilih Kualitas
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={compressMode === 'target'}
+          aria-pressed={compressMode === 'target'}
+          onClick={() =>
+            onChangeCompressState({
+              ...compressState,
+              mode: 'target',
+              targetKb
+            })
+          }
+          className="preset-btn text-center !py-2 text-xs sm:text-sm font-semibold"
+        >
+          Target Ukuran (KB)
+        </button>
       </div>
+
+      {compressMode === 'preset' ? (
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {(
+            [
+              { id: 'ringan', title: 'Ringan', desc: 'Tetap tajam' },
+              { id: 'seimbang', title: 'Pas', desc: 'Disarankan' },
+              { id: 'maksimal', title: 'Kecil Pol', desc: 'Paling hemat' }
+            ] as const
+          ).map((lv) => (
+            <button
+              key={lv.id}
+              type="button"
+              className="preset-btn text-center !py-2"
+              aria-pressed={compressState.level === lv.id}
+              onClick={() =>
+                onChangeCompressState({ ...compressState, level: lv.id })
+              }
+            >
+              <span className="block text-sm font-semibold">{lv.title}</span>
+              <span
+                className="block text-[0.75rem]"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                {lv.desc}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div
+          className="mt-3 p-3 rounded-[10px] border space-y-2.5"
+          style={{
+            background: 'var(--bg-canvas)',
+            borderColor: 'var(--border-subtle)'
+          }}
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {TARGET_KB_PRESETS.map((p) => (
+              <button
+                key={p.kb}
+                type="button"
+                className="preset-btn text-center !py-2 text-xs font-semibold font-mono-tabular"
+                aria-pressed={targetKb === p.kb}
+                onClick={() =>
+                  onChangeCompressState({
+                    ...compressState,
+                    mode: 'target',
+                    targetKb: p.kb
+                  })
+                }
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <div>
+            <label htmlFor="compress-target-kb" className="field-label">
+              Atau isi batas ukuran sendiri (KB)
+            </label>
+            <input
+              id="compress-target-kb"
+              type="number"
+              min={20}
+              max={25000}
+              value={targetKb}
+              onChange={(e) => {
+                const val = parseInt(e.target.value, 10);
+                onChangeCompressState({
+                  ...compressState,
+                  mode: 'target',
+                  targetKb: Number.isFinite(val) ? val : 200
+                });
+              }}
+              className="field-input font-mono-tabular"
+            />
+          </div>
+        </div>
+      )}
 
       <div className="mt-4 flex justify-end">
         <button

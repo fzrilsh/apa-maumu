@@ -5,7 +5,6 @@ interface HeaderProps {
   status: AppStatusResponse;
   theme: 'light' | 'dark';
   onResetSession: () => void;
-  onOpenQuota: () => void;
   onToggleTheme: () => void;
 }
 
@@ -13,7 +12,6 @@ export function Header({
   status,
   theme,
   onResetSession,
-  onOpenQuota,
   onToggleTheme
 }: HeaderProps) {
   const isDark = theme === 'dark';
@@ -45,22 +43,6 @@ export function Header({
           aria-label="Pengaturan dan tautan"
           className="flex items-center gap-0 sm:gap-1 shrink-0"
         >
-          <button
-            type="button"
-            id="quota-open-btn"
-            onClick={onOpenQuota}
-            className="btn-secondary !px-2 sm:!px-3 !text-xs sm:!text-[0.8125rem] whitespace-nowrap shrink-0"
-            aria-haspopup="dialog"
-          >
-            <span className="font-mono-tabular font-semibold" id="header-quota-text">
-              {status.vpn_blocked
-                ? 'VPN Aktif'
-                : status.ai_global_exhausted
-                  ? 'AI Istirahat'
-                  : 'Bebas Pakai'}
-            </span>
-          </button>
-
           <button
             type="button"
             id="theme-toggle-btn"

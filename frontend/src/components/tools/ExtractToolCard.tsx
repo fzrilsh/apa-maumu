@@ -185,55 +185,57 @@ export function ExtractToolCard({
       </div>
 
       <div
-        className="mt-3 p-3 rounded-[10px] flex items-center gap-3"
+        className="mt-3 p-3 rounded-[10px] flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3"
         style={{ background: 'var(--bg-muted)' }}
       >
-        <button
-          type="button"
-          className="thumb-btn thumb-btn-lg"
-          disabled={!file}
-          onClick={() => {
-            if (!file) return;
-            onOpenWorkbench({
-              type: 'file-preview',
-              msgId: msg.id,
-              file: {
-                name: file.name,
-                sizeBytes: file.size,
-                mimeType: file.type,
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <button
+            type="button"
+            className="thumb-btn thumb-btn-lg"
+            disabled={!file}
+            onClick={() => {
+              if (!file) return;
+              onOpenWorkbench({
+                type: 'file-preview',
+                msgId: msg.id,
+                file: {
+                  name: file.name,
+                  sizeBytes: file.size,
+                  mimeType: file.type,
+                  previewUrl: extractState.previewUrl,
+                  sampleKind: 'note'
+                }
+              });
+            }}
+            aria-label={file ? `Lihat pratinjau ${file.name}` : 'Belum ada foto'}
+          >
+            <FileThumbnailInner
+              file={{
+                name: file?.name || 'contoh-catatan.jpg',
+                sizeBytes: file?.size || 0,
+                mimeType: file?.type || '',
                 previewUrl: extractState.previewUrl,
                 sampleKind: 'note'
-              }
-            });
-          }}
-          aria-label={file ? `Lihat pratinjau ${file.name}` : 'Belum ada foto'}
-        >
-          <FileThumbnailInner
-            file={{
-              name: file?.name || 'contoh-catatan.jpg',
-              sizeBytes: file?.size || 0,
-              mimeType: file?.type || '',
-              previewUrl: extractState.previewUrl,
-              sampleKind: 'note'
-            }}
-          />
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold truncate">
-            {file ? file.name : 'Belum ada foto dipilih'}
-          </div>
-          <div
-            className="text-xs font-mono-tabular"
-            style={{ color: 'var(--ink-secondary)' }}
-          >
-            {file
-              ? formatBytesCompact(file.size)
-              : 'Mendukung JPG, PNG, WebP, dan PDF'}
+              }}
+            />
+          </button>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold truncate">
+              {file ? file.name : 'Belum ada foto dipilih'}
+            </div>
+            <div
+              className="text-xs font-mono-tabular"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              {file
+                ? formatBytesCompact(file.size)
+                : 'Mendukung JPG, PNG, WebP, dan PDF'}
+            </div>
           </div>
         </div>
         <button
           type="button"
-          className="btn-secondary btn-sm shrink-0"
+          className="btn-secondary btn-sm w-full sm:w-auto sm:shrink-0"
           onClick={() => fileInputRef.current?.click()}
         >
           {file ? 'Ganti Foto' : 'Pilih Foto'}

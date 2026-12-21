@@ -211,6 +211,7 @@ export interface CompressResult {
   originalBytes: number;
   compressedBytes: number;
   savedPercent: number;
+  alreadyOptimal?: boolean;
   remoteJob?: {
     jobId: string;
     downloadUrl: string;

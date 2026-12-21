@@ -260,17 +260,17 @@ export function PasPhotoToolCard({
             }}
           />
 
-          <div className="flex flex-wrap gap-2 pt-1">
+          <div className="flex flex-col gap-2 sm:flex-row pt-1">
             <button
               type="button"
-              className="btn-secondary btn-sm"
+              className="btn-secondary btn-sm w-full sm:w-auto"
               onClick={() => fileInputRef.current?.click()}
             >
               {photoState.file ? 'Ganti Foto' : 'Pilih Foto'}
             </button>
             <button
               type="button"
-              className="btn-primary flex-1"
+              className="btn-primary w-full sm:flex-1"
               disabled={msg.status === 'loading'}
               onClick={handleRunPasPhoto}
             >

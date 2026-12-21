@@ -241,7 +241,7 @@ export function ResultCard({
 
         {r.chainActions && r.chainActions.length > 0 && onChainAction && (
           <div
-            className="pt-2.5 border-t flex flex-wrap items-center gap-2"
+            className="pt-2.5 border-t flex flex-col sm:flex-row sm:items-center sm:flex-wrap gap-2"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
             <span
@@ -254,10 +254,24 @@ export function ResultCard({
               <button
                 key={`${act.targetTool}-${act.pdfSubMode || ''}-${idx}`}
                 type="button"
-                className="btn-secondary btn-sm"
+                className="btn-secondary btn-sm w-full justify-between sm:w-auto sm:justify-center"
                 onClick={() => onChainAction(act, msg)}
               >
-                {act.label}
+                <span>{act.label}</span>
+                <svg
+                  className="sm:hidden shrink-0"
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
               </button>
             ))}
           </div>

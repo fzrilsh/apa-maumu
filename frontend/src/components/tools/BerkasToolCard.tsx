@@ -437,7 +437,7 @@ export function BerkasToolCard({
         {slots.map((slot, idx) => (
           <div
             key={slot.id}
-            className="p-2.5 rounded-[10px] border flex items-center gap-2.5"
+            className="p-2.5 rounded-[10px] border flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-2.5"
             style={{
               background: slot.file ? 'var(--bg-canvas)' : 'var(--bg-muted)',
               borderColor: slot.file
@@ -445,57 +445,59 @@ export function BerkasToolCard({
                 : 'var(--border-subtle)'
             }}
           >
-            <span
-              className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold font-mono-tabular shrink-0"
-              style={{
-                background: slot.file ? 'var(--accent)' : 'var(--bg-surface)',
-                color: slot.file ? 'var(--accent-ink)' : 'var(--ink-secondary)',
-                border: slot.file ? 'none' : '1px solid var(--border-subtle)'
-              }}
-            >
-              {idx + 1}
-            </span>
-
-            {slot.file && (
-              <div className="w-10 h-12 rounded-[6px] overflow-hidden border shrink-0" style={{ borderColor: 'var(--border-control)' }}>
-                <FileThumbnailInner
-                  file={{
-                    name: slot.file.name,
-                    sizeBytes: slot.file.size,
-                    mimeType: slot.file.type,
-                    previewUrl: slot.previewUrl,
-                    sampleKind: 'doc'
-                  }}
-                />
-              </div>
-            )}
-
-            <div className="min-w-0 flex-1">
-              {slot.custom ? (
-                <input
-                  type="text"
-                  value={slot.label}
-                  onChange={(e) => updateSlotLabel(slot.id, e.target.value)}
-                  aria-label={`Nama dokumen slot ${idx + 1}`}
-                  className="field-input !min-h-[44px] !py-1.5 !px-2.5 text-sm font-semibold mb-1"
-                />
-              ) : (
-                <div className="text-sm font-semibold truncate">{slot.label}</div>
-              )}
-              <div
-                className="text-xs truncate font-mono-tabular"
-                style={{ color: 'var(--ink-secondary)' }}
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <span
+                className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold font-mono-tabular shrink-0"
+                style={{
+                  background: slot.file ? 'var(--accent)' : 'var(--bg-surface)',
+                  color: slot.file ? 'var(--accent-ink)' : 'var(--ink-secondary)',
+                  border: slot.file ? 'none' : '1px solid var(--border-subtle)'
+                }}
               >
-                {slot.file
-                  ? `${slot.file.name} (${formatBytesCompact(slot.file.size)})`
-                  : 'Kosong (opsional, lewati jika tidak ada)'}
+                {idx + 1}
+              </span>
+
+              {slot.file && (
+                <div className="w-10 h-12 rounded-[6px] overflow-hidden border shrink-0" style={{ borderColor: 'var(--border-control)' }}>
+                  <FileThumbnailInner
+                    file={{
+                      name: slot.file.name,
+                      sizeBytes: slot.file.size,
+                      mimeType: slot.file.type,
+                      previewUrl: slot.previewUrl,
+                      sampleKind: 'doc'
+                    }}
+                  />
+                </div>
+              )}
+
+              <div className="min-w-0 flex-1">
+                {slot.custom ? (
+                  <input
+                    type="text"
+                    value={slot.label}
+                    onChange={(e) => updateSlotLabel(slot.id, e.target.value)}
+                    aria-label={`Nama dokumen slot ${idx + 1}`}
+                    className="field-input !min-h-[44px] !py-1.5 !px-2.5 text-sm font-semibold mb-1"
+                  />
+                ) : (
+                  <div className="text-sm font-semibold truncate">{slot.label}</div>
+                )}
+                <div
+                  className="text-xs truncate font-mono-tabular"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  {slot.file
+                    ? `${slot.file.name} (${formatBytesCompact(slot.file.size)})`
+                    : 'Kosong (opsional, lewati jika tidak ada)'}
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-2 w-full sm:w-auto sm:shrink-0">
               <button
                 type="button"
-                className="btn-secondary btn-sm"
+                className="btn-secondary btn-sm flex-1 sm:flex-none"
                 disabled={msg.status === 'loading'}
                 onClick={() => {
                   activeSlotIdRef.current = slot.id;
@@ -508,7 +510,7 @@ export function BerkasToolCard({
               {(slot.file || slot.custom) && (
                 <button
                   type="button"
-                  className="btn-icon-danger"
+                  className="btn-icon-danger shrink-0"
                   disabled={msg.status === 'loading'}
                   onClick={() => clearOrRemoveSlot(slot.id)}
                   aria-label={

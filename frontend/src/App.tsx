@@ -140,7 +140,9 @@ export function App() {
     bgColor: '#DB1514'
   });
   const [compressState, setCompressState] = useState<CompressState>({
-    level: 'seimbang'
+    level: 'seimbang',
+    mode: 'preset',
+    targetKb: 200
   });
   const [extractState, setExtractState] = useState<ExtractState>({});
   const [qrInitialText, setQrInitialText] = useState<string | undefined>(
@@ -901,7 +903,7 @@ export function App() {
     setPdfPages([]);
     setWordInitialFile(undefined);
     setPhotoState({ ratio: '3x4', bgColor: '#DB1514' });
-    setCompressState({ level: 'seimbang' });
+    setCompressState({ level: 'seimbang', mode: 'preset', targetKb: 200 });
     setExtractState({});
     setCvUploadState({ extracting: false, extractLabel: '' });
     setCvInput({
@@ -936,6 +938,13 @@ export function App() {
 
       if (action.targetTool === 'compress') {
         handlePickCompressFile(file);
+        if (action.presetTargetKb) {
+          setCompressState((prev) => ({
+            ...prev,
+            mode: 'target',
+            targetKb: action.presetTargetKb
+          }));
+        }
         lockAndOpenTool('compress', false);
         return;
       }
@@ -1223,10 +1232,6 @@ export function App() {
           status={status}
           theme={theme}
           onResetSession={handleResetSession}
-          onOpenQuota={() => {
-            void syncStatus();
-            setQuotaDialogOpen(true);
-          }}
           onToggleTheme={() =>
             setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
           }
@@ -1555,6 +1560,10 @@ export function App() {
               attachedFiles={attachedFiles}
               isSending={isSendingChat}
               onResetSession={handleResetSession}
+              onOpenPrivacy={() => {
+                void syncStatus();
+                setQuotaDialogOpen(true);
+              }}
               onSelectSlashTool={(toolId, pdfSubMode) =>
                 lockAndOpenTool(toolId, true, pdfSubMode)
               }
@@ -1610,7 +1619,6 @@ export function App() {
 
       <QuotaDialog
         open={quotaDialogOpen}
-        status={status}
         onClose={() => setQuotaDialogOpen(false)}
       />
 

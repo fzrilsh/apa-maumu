@@ -27,6 +27,7 @@ interface ComposerProps {
   attachedFiles: AttachedFileItem[];
   isSending?: boolean;
   onResetSession: () => void;
+  onOpenPrivacy: () => void;
   onSelectSlashTool: (toolId: ToolId, pdfSubMode?: PdfSubMode) => void;
   onPickFiles: (files: File[]) => void;
   onRemoveAttachedFile: (id: string) => void;
@@ -42,6 +43,7 @@ export function Composer({
   attachedFiles,
   isSending = false,
   onResetSession,
+  onOpenPrivacy,
   onSelectSlashTool,
   onPickFiles,
   onRemoveAttachedFile,
@@ -531,11 +533,21 @@ export function Composer({
         </form>
 
         <p
-          className="mt-2 text-center text-xs"
+          className="mt-2 text-center text-xs leading-relaxed"
           style={{ color: 'var(--ink-secondary)' }}
         >
           Gratis tanpa login. File terhapus otomatis dalam{' '}
-          <span className="font-mono-tabular font-medium">1 menit</span>.
+          <span className="font-mono-tabular font-medium">1 menit</span> ·{' '}
+          <button
+            type="button"
+            id="privacy-open-btn"
+            onClick={onOpenPrivacy}
+            aria-haspopup="dialog"
+            className="underline underline-offset-2 font-medium cursor-pointer hover:opacity-80 transition-opacity"
+            style={{ color: 'var(--ink-primary)' }}
+          >
+            Status &amp; Privacy
+          </button>
         </p>
       </div>
     </div>
