@@ -301,9 +301,9 @@ func (s *PostgresStore) CleanupExpired(ctx context.Context, now time.Time) (int6
 	return tag1.RowsAffected() + tag2.RowsAffected(), nil
 }
 
-// applyQuotaDelta enforces the 2x/day /cv quota (and CGNAT-friendly 3x soft IP guard),
-// while keeping file tools, QR, and AI chat routing free of daily user quotas.
-func applyQuotaDelta(u QuotaUsage, _ int64, ipCV, _, _ int, req QuotaRequest) (QuotaUsage, string, error) {
+// applyQuotaDelta silently tracks daily usage counts without enforcing per-user limits;
+// global AI availability is governed solely by the Gemini circuit breaker (15:00 WIB reset).
+func applyQuotaDelta(u QuotaUsage, _ int64, _, _, _ int, req QuotaRequest) (QuotaUsage, string, error) {
 	if req.AIAction {
 		u.AIMsgCount++
 		return u, "", nil
@@ -311,14 +311,6 @@ func applyQuotaDelta(u QuotaUsage, _ int64, ipCV, _, _ int, req QuotaRequest) (Q
 
 	switch req.Tool {
 	case "cv":
-		if u.CVCount+1 > MaxCVPerDay {
-			msg := "Batas pembuatan CV 2x per hari sudah tercapai. Penuh lagi jam 15.00 WIB."
-			return u, msg, ErrQuotaExceeded
-		}
-		if ipCV+1 > MaxCVPerDay*SoftIPMultiplier {
-			msg := "Batas pembuatan CV harian dari jaringan ini sudah tercapai. Penuh lagi jam 15.00 WIB."
-			return u, msg, ErrQuotaExceeded
-		}
 		u.CVCount++
 		return u, "", nil
 
@@ -326,7 +318,7 @@ func applyQuotaDelta(u QuotaUsage, _ int64, ipCV, _, _ int, req QuotaRequest) (Q
 		u.QRCount++
 		return u, "", nil
 
-	case "pdf", "word", "pas-photo", "compress", "extract":
+	case "pdf", "scan", "word", "berkas", "surat", "pas-photo", "compress", "extract":
 		u.FileBytesUsed += req.SizeBytes
 		return u, "", nil
 

@@ -52,10 +52,6 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
     };
   }, []);
 
-  const q = status.quota;
-  const cvLeft = Math.max(0, q.cv_max - q.cv_used);
-  const cvPct = Math.min(100, (q.cv_used / Math.max(1, q.cv_max)) * 100);
-
   return (
     <dialog
       ref={dialogRef}
@@ -71,21 +67,20 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
               id="quota-dialog-title"
               className="text-lg font-bold tracking-tight"
             >
-              Kuota CV &amp; Privasi
+              Status &amp; Privasi
             </h2>
             <p
               className="text-[0.8125rem] mt-0.5 leading-relaxed"
               style={{ color: 'var(--ink-secondary)' }}
             >
-              Kuota Bikin CV penuh lagi setiap jam 15.00 WIB. Alat lain bebas
-              dipakai tanpa batas harian.
+              Semua alat bebas dipakai tanpa batas harian per pengguna.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="btn-icon -mt-1 -mr-1"
-            aria-label="Tutup jendela batas harian"
+            aria-label="Tutup jendela status dan privasi"
           >
             <svg
               width="20"
@@ -110,34 +105,30 @@ export function QuotaDialog({ open, status, onClose }: QuotaDialogProps) {
             border: '1px solid var(--border-subtle)'
           }}
         >
-          <div>
-            <div className="flex justify-between text-xs font-medium mb-1">
-              <span>Kuota Bikin CV (/cv)</span>
-              <span className="font-mono-tabular" id="modal-cv-quota">
-                {cvLeft} / {q.cv_max} tersisa
-              </span>
-            </div>
-            <div
-              className="w-full h-2 rounded-full overflow-hidden"
-              style={{ background: 'var(--bg-muted)' }}
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span>Status Fitur AI (/cv, /surat, Tabel)</span>
+            <span
+              className="font-mono-tabular px-2 py-0.5 rounded-[6px]"
+              id="modal-ai-status"
+              style={{
+                background: status.ai_global_exhausted
+                  ? 'var(--warn-bg)'
+                  : 'var(--accent-soft)',
+                color: status.ai_global_exhausted
+                  ? 'var(--warn-fg)'
+                  : 'var(--accent)'
+              }}
             >
-              <div
-                id="modal-cv-bar"
-                className="h-full rounded-full transition-all"
-                style={{
-                  background: cvPct >= 95 ? 'var(--danger-fg)' : 'var(--accent)',
-                  width: `${cvPct}%`
-                }}
-              />
-            </div>
+              {status.ai_global_exhausted ? 'Istirahat s.d. 15.00 WIB' : 'Siap Dipakai'}
+            </span>
           </div>
 
           <p
             className="text-xs leading-relaxed"
             style={{ color: 'var(--ink-secondary)' }}
           >
-            Alat lain (/pdf, /word, /pas-photo, /compress, /extract, /qr) dan
-            obrolan dengan Mumu tidak dibatasi kuota harian.
+            Tidak ada batasan kuota pribadi. Fitur AI hanya berhenti sementara jika
+            kapasitas global harian penuh dan aktif lagi otomatis jam 15.00 WIB.
           </p>
         </div>
 

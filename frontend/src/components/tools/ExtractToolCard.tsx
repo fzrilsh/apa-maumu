@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
-import type { QuotaSnapshot } from '../../types/tools';
+import type { AppStatusResponse, QuotaSnapshot } from '../../types/tools';
 import type { ToolCardMessage, WorkbenchPayload } from '../../types/app';
 import { ApiError, authorizeQuota } from '../../lib/api';
 import { formatBytesCompact } from '../../lib/toolRegistry';
-import { extractTextFromFile } from '../../tools';
+import { buildTableFromOcrText, extractTextFromFile } from '../../tools';
 import { FileThumbnailInner } from '../FileThumbnail';
 import { ResultCard } from '../ResultCard';
 
@@ -14,6 +14,7 @@ export interface ExtractState {
 
 interface ExtractToolCardProps {
   msg: ToolCardMessage;
+  status?: AppStatusResponse;
   extractState: ExtractState;
   onPickExtractFile: (file: File) => void;
   onUpdateMessage: (
@@ -21,6 +22,7 @@ interface ExtractToolCardProps {
     updater: (prev: ToolCardMessage) => ToolCardMessage
   ) => void;
   onQuotaUpdated: (q: QuotaSnapshot) => void;
+  onAiExhausted?: (message: string, retryAfter?: string) => void;
   onVpnBlocked: (reason?: string) => void;
   onRequestTurnstile: () => Promise<string | undefined>;
   onOpenWorkbench: (payload: WorkbenchPayload) => void;
@@ -30,10 +32,12 @@ interface ExtractToolCardProps {
 
 export function ExtractToolCard({
   msg,
+  status,
   extractState,
   onPickExtractFile,
   onUpdateMessage,
   onQuotaUpdated,
+  onAiExhausted,
   onVpnBlocked,
   onRequestTurnstile,
   onOpenWorkbench,
@@ -42,6 +46,7 @@ export function ExtractToolCard({
 }: ExtractToolCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [convertingTable, setConvertingTable] = useState(false);
 
   const file = extractState.file;
 
@@ -110,6 +115,59 @@ export function ExtractToolCard({
             ? err.message
             : 'Gagal membaca teks dari foto.'
       }));
+    }
+  };
+
+  const handleConvertToTable = async () => {
+    const rawText = msg.result?.extractedText?.trim();
+    if (!rawText) return;
+    setLocalError(null);
+    setConvertingTable(true);
+
+    try {
+      let tbl;
+      try {
+        tbl = await buildTableFromOcrText(rawText, file?.name);
+      } catch (err) {
+        if (err instanceof ApiError && err.turnstileRequired) {
+          const token = await onRequestTurnstile();
+          tbl = await buildTableFromOcrText(rawText, file?.name, token);
+        } else {
+          throw err;
+        }
+      }
+
+      onUpdateMessage(msg.id, (prev) => ({
+        ...prev,
+        status: 'done',
+        result: {
+          fileName: tbl.xlsxFileName,
+          meta: `${tbl.data.headers.length} kolom, ${tbl.data.rows.length} baris siap dibuka di Excel`,
+          primaryBlob: tbl.xlsxBlob,
+          primaryLabel: 'Excel',
+          secondaryBlob: tbl.csvBlob,
+          secondaryFileName: tbl.csvFileName,
+          secondaryLabel: 'CSV',
+          extractedText: prev.result?.extractedText,
+          ttlSeconds: 60
+        }
+      }));
+      onAnnounce('Tabel berhasil dirapikan ke file Excel dan CSV.');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'AI_GLOBAL_QUOTA_EXHAUSTED' && onAiExhausted) {
+          onAiExhausted(err.message, err.retryAfter);
+        } else if (err.code === 'VPN_OR_TOR_BLOCKED') {
+          onVpnBlocked(err.message);
+        }
+      }
+      setLocalError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal merapikan teks menjadi tabel Excel/CSV.'
+      );
+    } finally {
+      setConvertingTable(false);
     }
   };
 
@@ -208,11 +266,24 @@ export function ExtractToolCard({
         </p>
       )}
 
-      <div className="mt-4 flex justify-end">
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {msg.status === 'done' &&
+          Boolean(msg.result?.extractedText?.trim()) &&
+          !status?.vpn_blocked &&
+          !status?.ai_global_exhausted && (
+            <button
+              type="button"
+              className="btn-secondary btn-sm w-full sm:w-auto"
+              disabled={convertingTable}
+              onClick={() => void handleConvertToTable()}
+            >
+              {convertingTable ? 'Menyusun tabel...' : 'Rapikan Jadi Tabel (Excel / CSV)'}
+            </button>
+          )}
         <button
           type="button"
           className="btn-primary w-full sm:w-auto"
-          disabled={msg.status === 'loading'}
+          disabled={msg.status === 'loading' || convertingTable}
           onClick={handleExtract}
         >
           Ambil Teks

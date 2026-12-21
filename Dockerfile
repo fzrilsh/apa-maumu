@@ -26,6 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-calc-nogui \
     libreoffice-impress-nogui \
     ghostscript \
+    qpdf \
     fonts-liberation \
     fonts-dejavu \
     fonts-crosextra-carlito \

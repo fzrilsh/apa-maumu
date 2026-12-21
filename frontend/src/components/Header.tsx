@@ -16,7 +16,6 @@ export function Header({
   onOpenQuota,
   onToggleTheme
 }: HeaderProps) {
-  const cvLeft = Math.max(0, status.quota.cv_max - status.quota.cv_used);
   const isDark = theme === 'dark';
   const repoUrl =
     status.github_repo_url || 'https://github.com/fzrilsh/apa-maumu';
@@ -54,17 +53,12 @@ export function Header({
             aria-haspopup="dialog"
           >
             <span className="font-mono-tabular font-semibold" id="header-quota-text">
-              {status.vpn_blocked ? 'VPN Aktif' : `CV ${cvLeft}/${status.quota.cv_max}`}
+              {status.vpn_blocked
+                ? 'VPN Aktif'
+                : status.ai_global_exhausted
+                  ? 'AI Istirahat'
+                  : 'Bebas Pakai'}
             </span>
-            {!status.vpn_blocked && (
-              <span
-                id="header-quota-suffix"
-                className="hidden md:inline"
-                style={{ color: 'var(--ink-secondary)' }}
-              >
-                tersisa
-              </span>
-            )}
           </button>
 
           <button

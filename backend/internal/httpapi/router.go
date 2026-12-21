@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -89,6 +90,7 @@ func (s *Server) Router() http.Handler {
 		api.With(s.rateLimitMiddleware(s.chatLimiter)).Post("/chat", s.handleChat)
 		api.With(s.rateLimitMiddleware(s.workerLimiter)).Post("/worker/office-to-pdf", s.handleOfficeToPDF)
 		api.With(s.rateLimitMiddleware(s.workerLimiter)).Post("/worker/compress-pdf", s.handleCompressPDF)
+		api.With(s.rateLimitMiddleware(s.workerLimiter)).Post("/worker/pdf-protect", s.handleProtectPDF)
 
 		api.Get("/files/{jobId}", s.handleDownloadFile)
 		api.Delete("/files/{jobId}", s.handleDeleteFile)
@@ -314,7 +316,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	if mode == "" {
 		mode = "route"
 	}
-	if mode != "route" && mode != "cv" {
+	if mode != "route" && mode != "cv" && mode != "surat" && mode != "table" {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Mode obrolan tidak valid.")
 		return
 	}
@@ -326,6 +328,14 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if mode == "cv" && strings.TrimSpace(req.Message) == "" && (len(req.CVInput) == 0 || string(req.CVInput) == "null") {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Isi data atau cerita pengalamanmu dulu untuk membuat CV.")
+		return
+	}
+	if mode == "surat" && strings.TrimSpace(req.Message) == "" && (len(req.SuratInput) == 0 || string(req.SuratInput) == "null") {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Isi rincian keperluan surat dulu sebelum membuat surat.")
+		return
+	}
+	if mode == "table" && strings.TrimSpace(req.Message) == "" && (len(req.TableInput) == 0 || string(req.TableInput) == "null") {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Tempel teks hasil salin foto dulu untuk dirapikan jadi tabel.")
 		return
 	}
 
@@ -362,8 +372,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 
 	// Fast deterministic pre-check before touching Gemini or burning user quota.
 	if gemini.IsInjectionOrOffTopic(req) {
-		if mode == "cv" {
-			writeError(w, http.StatusBadRequest, "OUT_OF_SCOPE", gemini.CannedCVRefusal)
+		if msg, ok := outOfScopeMessageForMode(mode); ok {
+			writeError(w, http.StatusBadRequest, "OUT_OF_SCOPE", msg)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -391,7 +401,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, gemini.ErrOutOfScope) {
-			writeError(w, http.StatusBadRequest, "OUT_OF_SCOPE", gemini.CannedCVRefusal)
+			msg, ok := outOfScopeMessageForMode(mode)
+			if !ok {
+				msg = gemini.CannedRouteRefusal
+			}
+			writeError(w, http.StatusBadRequest, "OUT_OF_SCOPE", msg)
 			return
 		}
 		if errors.Is(err, gemini.ErrInputTooLarge) {
@@ -445,13 +459,35 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	if chatResp.SuggestedTool != "" {
 		resp["suggested_tool"] = chatResp.SuggestedTool
 	}
+	if chatResp.SuggestedSubMode != "" {
+		resp["suggested_sub_mode"] = chatResp.SuggestedSubMode
+	}
 	if chatResp.CVData != nil {
 		resp["cv_data"] = chatResp.CVData
 	}
 	if chatResp.ReviewNotes != nil {
 		resp["review_notes"] = chatResp.ReviewNotes
 	}
+	if chatResp.SuratData != nil {
+		resp["surat_data"] = chatResp.SuratData
+	}
+	if chatResp.TableData != nil {
+		resp["table_data"] = chatResp.TableData
+	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func outOfScopeMessageForMode(mode string) (string, bool) {
+	switch mode {
+	case "cv":
+		return gemini.CannedCVRefusal, true
+	case "surat":
+		return gemini.CannedSuratRefusal, true
+	case "table":
+		return gemini.CannedTableRefusal, true
+	default:
+		return "", false
+	}
 }
 
 func (s *Server) handleOfficeToPDF(w http.ResponseWriter, r *http.Request) {
@@ -473,6 +509,109 @@ func (s *Server) handleCompressPDF(w http.ResponseWriter, r *http.Request) {
 		return nil
 	}, func(filename string, data []byte, level string) (worker.JobResult, error) {
 		return s.worker.CompressPDF(r.Context(), filename, data, level)
+	})
+}
+
+func (s *Server) handleProtectPDF(w http.ResponseWriter, r *http.Request) {
+	now := s.nowFunc()
+	cc, err := s.guard.Evaluate(r.Context(), w, r)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memverifikasi akses.")
+		return
+	}
+	if cc.VPNBlocked {
+		writeError(w, http.StatusForbidden, "VPN_OR_TOR_BLOCKED", "Akses lewat VPN, Proxy, atau Tor tidak diizinkan agar layanan tetap gratis untuk pemakaian pribadi.")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, worker.MaxUploadBytes+(1<<20))
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Ukuran file melebihi batas maksimal 25 MB per file.")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+
+	turnstileToken := r.FormValue("turnstile_token")
+	if !s.enforceTurnstileOrRespond(w, r, cc, turnstileToken) {
+		return
+	}
+
+	action := strings.ToLower(strings.TrimSpace(r.FormValue("action")))
+	password := r.FormValue("password")
+	if (action != "lock" && action != "unlock") || password == "" || utf8.RuneCountInString(password) > 128 {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Aksi atau kata sandi PDF tidak valid.")
+		return
+	}
+
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "File unggahan tidak ditemukan.")
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(io.LimitReader(file, worker.MaxUploadBytes+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Gagal membaca file unggahan.")
+		return
+	}
+	if int64(len(data)) > worker.MaxUploadBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Ukuran file melebihi batas maksimal 25 MB per file.")
+		return
+	}
+	if !worker.ValidatePDFMagic(data) {
+		writeError(w, http.StatusBadRequest, "INVALID_FILE_TYPE", "Format file tidak didukung. Unggah file PDF yang valid.")
+		return
+	}
+
+	jobRes, err := s.worker.ProtectPDF(r.Context(), header.Filename, data, action, password)
+	if err != nil {
+		switch {
+		case errors.Is(err, worker.ErrWrongPassword):
+			writeError(w, http.StatusBadRequest, "WRONG_PASSWORD", "Kata sandi PDF salah atau tidak cocok.")
+		case errors.Is(err, worker.ErrToolUnavailable):
+			writeError(w, http.StatusServiceUnavailable, "TOOL_UNAVAILABLE", "Fitur kunci server sedang belum tersedia.")
+		case errors.Is(err, worker.ErrServiceBusy):
+			writeError(w, http.StatusServiceUnavailable, "SERVICE_BUSY", "Layanan sedang memproses dokumen lain. Silakan coba lagi beberapa detik lagi.")
+		case errors.Is(err, worker.ErrInvalidFileType):
+			writeError(w, http.StatusBadRequest, "INVALID_FILE_TYPE", "Format file tidak valid.")
+		case errors.Is(err, worker.ErrFileTooLarge):
+			writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Ukuran file melebihi batas maksimal 25 MB per file.")
+		case errors.Is(err, worker.ErrInvalidProtectParams):
+			writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Aksi atau kata sandi PDF tidak valid.")
+		default:
+			writeError(w, http.StatusInternalServerError, "WORKER_FAILED", "Gagal memproses kunci PDF. Pastikan file tidak rusak.")
+		}
+		return
+	}
+
+	quotaReq := store.QuotaRequest{Tool: "pdf", SizeBytes: int64(len(data))}
+	qRes, err := s.store.AuthorizeAndConsumeQuota(
+		r.Context(),
+		store.CurrentWIBDate(now),
+		cc.IdentityHash,
+		cc.IPHash,
+		quotaReq,
+		now,
+	)
+	if err != nil {
+		_ = s.worker.DeleteJob(jobRes.JobID, extractQueryParam(jobRes.DeleteURL, "sig"), extractQueryParam(jobRes.DeleteURL, "exp"))
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mencatat pemakaian.")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"job_id":         jobRes.JobID,
+		"filename":       jobRes.Filename,
+		"original_bytes": jobRes.OriginalBytes,
+		"size_bytes":     jobRes.SizeBytes,
+		"download_url":   jobRes.DownloadURL,
+		"delete_url":     jobRes.DeleteURL,
+		"expires_at":     jobRes.ExpiresAt,
+		"ttl_seconds":    jobRes.TTLSeconds,
+		"quota":          qRes.Status,
 	})
 }
 

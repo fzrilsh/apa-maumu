@@ -11,11 +11,13 @@ import type {
   PdfAnnotation,
   PdfPageItem,
   PdfRotation,
+  PdfSubMode,
   QuotaSnapshot,
   ToolId
 } from './types/tools';
 import type {
   AttachedFileItem,
+  ChainAction,
   ChatMessage,
   ToolCardMessage,
   WorkbenchPayload
@@ -27,6 +29,7 @@ import {
   sendChat
 } from './lib/api';
 import {
+  PDF_SUB_COMMANDS,
   TOOLS,
   getToolBlockReason,
   getToolById
@@ -47,7 +50,10 @@ import { QuotaDialog } from './components/QuotaDialog';
 import { TurnstileDialog } from './components/TurnstileDialog';
 import { WorkbenchPanel } from './components/WorkbenchPanel';
 import { PdfToolCard } from './components/tools/PdfToolCard';
+import { ScanToolCard } from './components/tools/ScanToolCard';
 import { WordToolCard } from './components/tools/WordToolCard';
+import { BerkasToolCard } from './components/tools/BerkasToolCard';
+import { SuratToolCard } from './components/tools/SuratToolCard';
 import {
   CvToolCard,
   type CvUploadState
@@ -71,7 +77,7 @@ const DEFAULT_STATUS: AppStatusResponse = {
     file_bytes_used: 0,
     file_bytes_max: 0,
     cv_used: 0,
-    cv_max: 2,
+    cv_max: 0,
     qr_used: 0,
     qr_max: 0,
     ai_used: 0,
@@ -98,6 +104,7 @@ export function App() {
   const [status, setStatus] = useState<AppStatusResponse>(DEFAULT_STATUS);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [lockedToolId, setLockedToolId] = useState<ToolId | null>(null);
+  const [lockedPdfSubMode, setLockedPdfSubMode] = useState<PdfSubMode>('gabung');
   const [attachedFiles, setAttachedFiles] = useState<AttachedFileItem[]>([]);
   const [workbench, setWorkbench] = useState<WorkbenchPayload | null>(null);
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false);
@@ -405,7 +412,7 @@ export function App() {
   );
 
   const spawnToolCard = useCallback(
-    (toolId: ToolId) => {
+    (toolId: ToolId, pdfSubMode?: PdfSubMode, initialFile?: File) => {
       const id = nextId('tool');
       setMessages((prev) => [
         ...prev,
@@ -413,6 +420,8 @@ export function App() {
           id,
           role: 'tool',
           toolId,
+          pdfSubMode,
+          initialFile,
           status: 'ready',
           loadingLabel: '',
           result: null
@@ -425,14 +434,19 @@ export function App() {
   );
 
   const lockAndOpenTool = useCallback(
-    (toolId: ToolId, spawnUserLine = true) => {
+    (
+      toolId: ToolId,
+      spawnUserLine = true,
+      pdfSubMode?: PdfSubMode,
+      initialFile?: File
+    ) => {
       const tool = getToolById(toolId);
       const reason = getToolBlockReason(tool, status);
       if (reason) {
         if (tool.requiresAI && status.ai_global_exhausted) {
           appendNotice(
             status.ai_message ||
-              `Kuota pemakaian global sudah habis, kembali lagi ${status.ai_retry_after || 'nanti'}. Alat lain seperti Ubah ke PDF, Rapikan Word, atau Pas Foto tetap siap dipakai.`,
+              `Kuota pemakaian global sudah habis, kembali lagi ${status.ai_retry_after || 'nanti'}. Alat lain seperti PDF, Word, atau Pas Foto tetap siap dipakai.`,
             'warn'
           );
         } else {
@@ -444,11 +458,25 @@ export function App() {
         return;
       }
 
+      const resolvedSubMode: PdfSubMode | undefined =
+        tool.id === 'pdf' ? pdfSubMode || 'gabung' : undefined;
+      if (resolvedSubMode) {
+        setLockedPdfSubMode(resolvedSubMode);
+      }
       setLockedToolId(tool.id);
       if (spawnUserLine) {
-        appendUserMessage(`${tool.cmd} ${tool.name}`);
+        if (resolvedSubMode) {
+          const subMeta = PDF_SUB_COMMANDS.find(
+            (s) => s.subMode === resolvedSubMode
+          );
+          appendUserMessage(
+            subMeta ? `${subMeta.cmd} ${subMeta.name}` : `${tool.cmd} ${tool.name}`
+          );
+        } else {
+          appendUserMessage(`${tool.cmd} ${tool.name}`);
+        }
       }
-      spawnToolCard(tool.id);
+      spawnToolCard(tool.id, resolvedSubMode, initialFile);
     },
     [status, appendNotice, appendUserMessage, spawnToolCard]
   );
@@ -607,6 +635,25 @@ export function App() {
 
       if (target === 'cv') {
         void handlePickCvFile(files[0]);
+        return;
+      }
+
+      if (target === 'scan' || target === 'berkas') {
+        const picked = files[0];
+        const latestIdx = [...messagesRef.current]
+          .reverse()
+          .findIndex((m) => m.role === 'tool' && m.toolId === target);
+        if (latestIdx >= 0) {
+          const targetMsg =
+            messagesRef.current[messagesRef.current.length - 1 - latestIdx];
+          if (targetMsg.role === 'tool') {
+            updateToolMessage(targetMsg.id, (prev) => ({
+              ...prev,
+              initialFile: picked
+            }));
+          }
+        }
+        announce(`File ${picked.name} siap dipakai.`);
         return;
       }
 
@@ -870,6 +917,7 @@ export function App() {
     });
     setQrInitialText(undefined);
     setLockedToolId(null);
+    setLockedPdfSubMode('gabung');
     setWorkbench(null);
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = 0;
@@ -878,6 +926,50 @@ export function App() {
     announce('Halaman dibersihkan. Siap mulai pekerjaan baru.');
   }, [syncStatus, announce]);
 
+  const handleChainAction = useCallback(
+    async (action: ChainAction, sourceMsg: ToolCardMessage) => {
+      const artifact = sourceMsg.result;
+      if (!artifact?.primaryBlob) return;
+      const file = new File([artifact.primaryBlob], artifact.fileName, {
+        type: artifact.primaryBlob.type || 'application/octet-stream'
+      });
+
+      if (action.targetTool === 'compress') {
+        handlePickCompressFile(file);
+        lockAndOpenTool('compress', false);
+        return;
+      }
+
+      if (action.targetTool === 'pdf') {
+        const subMode: PdfSubMode = action.pdfSubMode || 'gabung';
+        if (subMode === 'kunci') {
+          lockAndOpenTool('pdf', false, 'kunci', file);
+          return;
+        }
+        try {
+          const imported = await importPdfPages([file]);
+          if (subMode === 'edit') {
+            setPdfPages(imported);
+          } else {
+            setPdfPages((prev) => [...prev, ...imported]);
+          }
+          lockAndOpenTool('pdf', false, subMode);
+        } catch (err) {
+          appendNotice(
+            err instanceof Error
+              ? err.message
+              : 'Gagal meneruskan file ke PDF.',
+            'danger'
+          );
+        }
+        return;
+      }
+
+      lockAndOpenTool(action.targetTool, false, action.pdfSubMode, file);
+    },
+    [handlePickCompressFile, lockAndOpenTool, appendNotice]
+  );
+
   const handleSubmitChat = async (rawText: string) => {
     if (isSendingChat) return;
     const trimmed = rawText.trim();
@@ -885,11 +977,44 @@ export function App() {
     setAttachedFiles([]);
 
     if (trimmed.startsWith('/')) {
-      const cmdWord = trimmed.split(/\s+/)[0].toLowerCase();
+      const parts = trimmed.split(/\s+/);
+      const cmdWord = parts[0].toLowerCase();
+      if (cmdWord === '/pdf') {
+        const maybeSub = parts[1]?.toLowerCase();
+        const subMode: PdfSubMode =
+          maybeSub === 'edit' || maybeSub === 'kunci' || maybeSub === 'gabung'
+            ? maybeSub
+            : 'gabung';
+        lockAndOpenTool(
+          'pdf',
+          true,
+          subMode,
+          subMode === 'kunci' ? filesCopy[0]?.file : undefined
+        );
+        if (filesCopy.length > 0 && subMode !== 'kunci') {
+          await ingestFiles(
+            filesCopy.map((f) => f.file),
+            'pdf'
+          );
+        }
+        return;
+      }
       const matched = TOOLS.find((t) => t.cmd === cmdWord);
       if (matched) {
-        lockAndOpenTool(matched.id, true);
-        if (filesCopy.length > 0) {
+        const firstFile = filesCopy[0]?.file;
+        lockAndOpenTool(
+          matched.id,
+          true,
+          undefined,
+          matched.id === 'scan' || matched.id === 'berkas'
+            ? firstFile
+            : undefined
+        );
+        if (
+          filesCopy.length > 0 &&
+          matched.id !== 'scan' &&
+          matched.id !== 'berkas'
+        ) {
           await ingestFiles(
             filesCopy.map((f) => f.file),
             matched.id
@@ -960,8 +1085,25 @@ export function App() {
 
       if (res.suggested_tool) {
         if (res.reply) appendNotice(res.reply, 'info');
-        lockAndOpenTool(res.suggested_tool, false);
-        if (filesCopy.length > 0) {
+        const suggestedSub =
+          res.suggested_tool === 'pdf' ? res.suggested_sub_mode : undefined;
+        const firstFile = filesCopy[0]?.file;
+        lockAndOpenTool(
+          res.suggested_tool,
+          false,
+          suggestedSub,
+          res.suggested_tool === 'scan' ||
+            res.suggested_tool === 'berkas' ||
+            (res.suggested_tool === 'pdf' && suggestedSub === 'kunci')
+            ? firstFile
+            : undefined
+        );
+        if (
+          filesCopy.length > 0 &&
+          res.suggested_tool !== 'scan' &&
+          res.suggested_tool !== 'berkas' &&
+          !(res.suggested_tool === 'pdf' && suggestedSub === 'kunci')
+        ) {
           await ingestFiles(
             filesCopy.map((f) => f.file),
             res.suggested_tool
@@ -970,7 +1112,7 @@ export function App() {
       } else {
         appendNotice(
           res.reply ||
-            'Aku bisa bantu ubah file ke PDF (/pdf), rapikan Word (/word), bikin CV (/cv), pas foto (/pas-photo), kecilin file (/compress), salin teks foto (/extract), atau bikin QR (/qr).',
+            'Aku bisa bantu olah PDF (/pdf), rapikan foto dokumen (/scan), rapikan Word (/word), paket berkas (/berkas), bikin CV (/cv), bikin surat (/surat), pas foto (/pas-photo), kecilin file (/compress), salin teks/tabel (/extract), atau bikin QR (/qr).',
           'info'
         );
       }
@@ -1186,6 +1328,7 @@ export function App() {
                           <PdfToolCard
                             key={msg.id}
                             msg={msg}
+                            status={status}
                             pages={pdfPages}
                             onMovePage={handleMovePdfPage}
                             onReorderToIndex={handleReorderPdfToIndex}
@@ -1197,12 +1340,34 @@ export function App() {
                               setPdfPages((prev) => [...prev, ...newPages])
                             }
                             onUpdateMessage={updateToolMessage}
+                            onSubModeChange={setLockedPdfSubMode}
                             onSyncStatus={syncStatus}
                             onQuotaUpdated={updateQuota}
                             onVpnBlocked={markVpnBlocked}
                             onRequestTurnstile={requestTurnstileToken}
                             onOpenWorkbench={setWorkbench}
                             onDeleteResult={handleDeleteResult}
+                            onChainAction={(act, src) =>
+                              void handleChainAction(act, src)
+                            }
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                      case 'scan':
+                        return (
+                          <ScanToolCard
+                            key={msg.id}
+                            msg={msg}
+                            status={status}
+                            initialFile={msg.initialFile}
+                            onUpdateMessage={updateToolMessage}
+                            onQuotaUpdated={updateQuota}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onDeleteResult={handleDeleteResult}
+                            onChainAction={(act, src) =>
+                              void handleChainAction(act, src)
+                            }
                             onAnnounce={(txt) => announce(txt)}
                           />
                         );
@@ -1218,6 +1383,24 @@ export function App() {
                             onRequestTurnstile={requestTurnstileToken}
                             onOpenWorkbench={setWorkbench}
                             onDeleteResult={handleDeleteResult}
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                      case 'berkas':
+                        return (
+                          <BerkasToolCard
+                            key={msg.id}
+                            msg={msg}
+                            status={status}
+                            initialFile={msg.initialFile}
+                            onUpdateMessage={updateToolMessage}
+                            onQuotaUpdated={updateQuota}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onDeleteResult={handleDeleteResult}
+                            onChainAction={(act, src) =>
+                              void handleChainAction(act, src)
+                            }
                             onAnnounce={(txt) => announce(txt)}
                           />
                         );
@@ -1241,6 +1424,24 @@ export function App() {
                             onRequestTurnstile={requestTurnstileToken}
                             onOpenWorkbench={setWorkbench}
                             onDeleteResult={handleDeleteResult}
+                            onAnnounce={(txt) => announce(txt)}
+                          />
+                        );
+                      case 'surat':
+                        return (
+                          <SuratToolCard
+                            key={msg.id}
+                            msg={msg}
+                            status={status}
+                            onUpdateMessage={updateToolMessage}
+                            onQuotaUpdated={updateQuota}
+                            onAiExhausted={markAiExhausted}
+                            onVpnBlocked={markVpnBlocked}
+                            onRequestTurnstile={requestTurnstileToken}
+                            onDeleteResult={handleDeleteResult}
+                            onChainAction={(act, src) =>
+                              void handleChainAction(act, src)
+                            }
                             onAnnounce={(txt) => announce(txt)}
                           />
                         );
@@ -1283,10 +1484,12 @@ export function App() {
                           <ExtractToolCard
                             key={msg.id}
                             msg={msg}
+                            status={status}
                             extractState={extractState}
                             onPickExtractFile={handlePickExtractFile}
                             onUpdateMessage={updateToolMessage}
                             onQuotaUpdated={updateQuota}
+                            onAiExhausted={markAiExhausted}
                             onVpnBlocked={markVpnBlocked}
                             onRequestTurnstile={requestTurnstileToken}
                             onOpenWorkbench={setWorkbench}
@@ -1347,11 +1550,14 @@ export function App() {
             <Composer
               status={status}
               lockedToolId={lockedToolId}
+              lockedPdfSubMode={lockedPdfSubMode}
               hasMessages={messages.length > 0}
               attachedFiles={attachedFiles}
               isSending={isSendingChat}
               onResetSession={handleResetSession}
-              onSelectSlashTool={(toolId) => lockAndOpenTool(toolId, true)}
+              onSelectSlashTool={(toolId, pdfSubMode) =>
+                lockAndOpenTool(toolId, true, pdfSubMode)
+              }
               onPickFiles={(files) => {
                 void ingestFiles(files);
               }}

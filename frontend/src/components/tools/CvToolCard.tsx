@@ -62,9 +62,7 @@ export function CvToolCard({
 }: CvToolCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const cvLeft = Math.max(0, status.quota.cv_max - status.quota.cv_used);
-  const disabledByQuota =
-    status.vpn_blocked || status.ai_global_exhausted || cvLeft <= 0;
+  const disabledByGuard = status.vpn_blocked || status.ai_global_exhausted;
 
   const updateField = <K extends keyof CvInputPayload>(
     key: K,
@@ -157,7 +155,7 @@ export function CvToolCard({
           <h2>Bikin CV Kerja</h2>
           <p className="tool-card-subtitle">
             Unggah CV lama (PDF, Word, foto, atau teks) atau isi data di bawah,
-            nanti dirapikan jadi file Word (.docx) 1 kolom yang mudah diedit ulang (2x sehari, reset jam 15.00 WIB).
+            nanti dirapikan jadi file Word (.docx) 1 kolom yang mudah diedit ulang.
           </p>
         </div>
         <button
@@ -463,21 +461,14 @@ export function CvToolCard({
         }}
       />
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs" style={{ color: 'var(--ink-secondary)' }}>
-          Sisa hari ini:{' '}
-          <strong className="font-mono-tabular">
-            {cvLeft} / {status.quota.cv_max}
-          </strong>
-        </span>
-
+      <div className="mt-4 flex justify-end">
         <button
           type="button"
           className="btn-primary w-full sm:w-auto"
           disabled={
             msg.status === 'loading' ||
             cvUploadState.extracting ||
-            disabledByQuota
+            disabledByGuard
           }
           onClick={handleBuildCv}
         >

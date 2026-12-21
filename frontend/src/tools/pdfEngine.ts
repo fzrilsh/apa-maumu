@@ -1092,22 +1092,74 @@ export async function buildMergedPdf(
 
       const srcPage = srcDoc.getPage(targetIdx);
       const srcAngle = normalizeRotation(srcPage.getRotation().angle);
-      const needsEmbed = rotation !== 0 || (srcAngle !== 0 && annotations.length > 0);
+      const totalCw = normalizeRotation(srcAngle + rotation);
+      const rawSize = srcPage.getSize();
+      const isSwapped = totalCw === 90 || totalCw === 270;
+      const uprightW = isSwapped ? rawSize.height : rawSize.width;
+      const uprightH = isSwapped ? rawSize.width : rawSize.height;
+      const a4TargetW = uprightW > uprightH ? A4_HEIGHT : A4_WIDTH;
+      const a4TargetH = uprightW > uprightH ? A4_WIDTH : A4_HEIGHT;
+      const needsA4Scale =
+        Boolean(opts.normalizeToA4) &&
+        (Math.abs(uprightW - a4TargetW) > 12 || Math.abs(uprightH - a4TargetH) > 12);
+      const needsEmbed =
+        needsA4Scale || rotation !== 0 || (srcAngle !== 0 && annotations.length > 0);
 
       if (!needsEmbed) {
         const [copiedPage] = await mergedPdf.copyPages(srcDoc, [targetIdx]);
         outPage = mergedPdf.addPage(copiedPage);
       } else {
-        const totalCw = normalizeRotation(srcAngle + rotation);
-        const rawSize = srcPage.getSize();
         const w = rawSize.width;
         const h = rawSize.height;
         const hasContents = Boolean(srcPage.node.Contents());
 
-        if (!hasContents) {
+        if (needsA4Scale) {
+          outPage = mergedPdf.addPage([a4TargetW, a4TargetH]);
+          if (hasContents) {
+            const embedded = await mergedPdf.embedPage(srcPage);
+            const scale = Math.min(
+              a4TargetW / Math.max(uprightW, 1),
+              a4TargetH / Math.max(uprightH, 1)
+            );
+            const padX = (a4TargetW - uprightW * scale) / 2;
+            const padY = (a4TargetH - uprightH * scale) / 2;
+
+            if (totalCw === 90) {
+              outPage.drawPage(embedded, {
+                x: padX,
+                y: a4TargetH - padY,
+                xScale: scale,
+                yScale: scale,
+                rotate: degrees(-90)
+              });
+            } else if (totalCw === 180) {
+              outPage.drawPage(embedded, {
+                x: a4TargetW - padX,
+                y: a4TargetH - padY,
+                xScale: scale,
+                yScale: scale,
+                rotate: degrees(180)
+              });
+            } else if (totalCw === 270) {
+              outPage.drawPage(embedded, {
+                x: a4TargetW - padX,
+                y: padY,
+                xScale: scale,
+                yScale: scale,
+                rotate: degrees(90)
+              });
+            } else {
+              outPage.drawPage(embedded, {
+                x: padX,
+                y: padY,
+                xScale: scale,
+                yScale: scale
+              });
+            }
+          }
+        } else if (!hasContents) {
           // Empty source PDF page has no Contents stream; create upright rotated blank dimensions
-          const swap = totalCw === 90 || totalCw === 270;
-          outPage = mergedPdf.addPage([swap ? h : w, swap ? w : h]);
+          outPage = mergedPdf.addPage([uprightW, uprightH]);
         } else {
           const embedded = await mergedPdf.embedPage(srcPage);
 

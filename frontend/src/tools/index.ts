@@ -17,3 +17,20 @@ export {
   renderCvDocx,
   type CvSourceExtractResult
 } from './cvEngine';
+export {
+  detectDefaultCorners,
+  solveHomography,
+  applyHomography,
+  warpAndEnhanceDocument
+} from './scanEngine';
+export {
+  renderSuratDocx,
+  renderSuratPdf,
+  buildSuratDocuments
+} from './suratEngine';
+export {
+  tableDataToCsvBlob,
+  tableDataToXlsxBlob,
+  buildTableFromOcrText
+} from './tableEngine';
+export { protectOrUnlockPdf } from './pdfProtectEngine';

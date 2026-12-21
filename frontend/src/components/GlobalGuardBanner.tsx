@@ -39,9 +39,10 @@ export function GlobalGuardBanner({ status }: GlobalGuardBannerProps) {
                   `Kuota pemakaian global sudah habis, kembali lagi ${status.ai_retry_after || 'nanti'}`}
               </strong>
               <span>
-                Fitur Bikin CV dan obrolan bebas lagi istirahat sebentar. Alat
-                lain seperti Ubah ke PDF, Rapikan Word, Pas Foto, Kecilin File,
-                Salin Teks Foto, dan Buat QR tetap bisa dipakai.
+                Fitur AI (Bikin CV, Bikin Surat, Rapikan Tabel, dan obrolan
+                bebas) lagi istirahat sebentar. Alat lain seperti PDF, Scan
+                Dokumen, Rapikan Word, Berkas Lamaran, Pas Foto, Kecilin File,
+                Salin Teks, dan QR Code tetap bisa dipakai.
               </span>
             </div>
           </div>

@@ -1,6 +1,15 @@
-import { useRef, useState } from 'react';
-import type { PdfAnnotation, PdfPageItem } from '../../types/tools';
-import type { ToolCardMessage, WorkbenchPayload } from '../../types/app';
+import { useEffect, useRef, useState } from 'react';
+import type {
+  AppStatusResponse,
+  PdfAnnotation,
+  PdfPageItem,
+  PdfSubMode
+} from '../../types/tools';
+import type {
+  ChainAction,
+  ToolCardMessage,
+  WorkbenchPayload
+} from '../../types/app';
 import { ApiError, authorizeQuota } from '../../lib/api';
 import { formatBytesCompact } from '../../lib/toolRegistry';
 import {
@@ -10,10 +19,12 @@ import {
 } from '../../tools';
 import { PdfReorderList } from './PdfReorderList';
 import { PdfEditorModal } from './PdfEditorModal';
+import { PdfLockToolCard } from './PdfLockToolCard';
 import { ResultCard } from '../ResultCard';
 
 interface PdfToolCardProps {
   msg: ToolCardMessage;
+  status: AppStatusResponse;
   pages: PdfPageItem[];
   onMovePage?: (pageId: string, direction: 'up' | 'down') => void;
   onReorderToIndex: (pageId: string, targetIndex: number) => void;
@@ -26,12 +37,14 @@ interface PdfToolCardProps {
     msgId: string,
     updater: (prev: ToolCardMessage) => ToolCardMessage
   ) => void;
+  onSubModeChange?: (subMode: PdfSubMode) => void;
   onSyncStatus: () => Promise<void>;
   onQuotaUpdated: (q: import('../../types/tools').QuotaSnapshot) => void;
   onVpnBlocked: (reason?: string) => void;
   onRequestTurnstile: () => Promise<string | undefined>;
   onOpenWorkbench: (payload: WorkbenchPayload) => void;
   onDeleteResult: (msgId: string) => void;
+  onChainAction?: (action: ChainAction, msg: ToolCardMessage) => void;
   onAnnounce: (text: string) => void;
 }
 
@@ -69,6 +82,7 @@ function parsePageRange(input: string, maxPages: number): number[] {
 
 export function PdfToolCard({
   msg,
+  status,
   pages,
   onReorderToIndex,
   onRotatePage,
@@ -77,22 +91,41 @@ export function PdfToolCard({
   onRemovePage,
   onAppendPages,
   onUpdateMessage,
+  onSubModeChange,
   onSyncStatus,
   onQuotaUpdated,
   onVpnBlocked,
   onRequestTurnstile,
   onOpenWorkbench,
   onDeleteResult,
+  onChainAction,
   onAnnounce
 }: PdfToolCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [subMode, setSubMode] = useState<PdfSubMode>(msg.pdfSubMode || 'gabung');
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [outputName, setOutputName] = useState('');
   const [subsetRange, setSubsetRange] = useState('');
+  const [normalizeToA4, setNormalizeToA4] = useState(true);
   const [showOptions, setShowOptions] = useState(false);
+
+  useEffect(() => {
+    if (msg.pdfSubMode) {
+      setSubMode(msg.pdfSubMode);
+    }
+  }, [msg.pdfSubMode]);
+
+  const handleSelectSubMode = (nextMode: PdfSubMode) => {
+    setSubMode(nextMode);
+    onUpdateMessage(msg.id, (prev) => ({
+      ...prev,
+      pdfSubMode: nextMode
+    }));
+    onSubModeChange?.(nextMode);
+  };
 
   const totalBytes = pages.reduce((acc, p) => acc + p.sizeBytes, 0);
   const editingIdx = editingPageId
@@ -198,7 +231,8 @@ export function PdfToolCard({
         : `${rawOut}.pdf`;
 
       const built = await buildMergedPdf(selectedPages, {
-        outputName: finalName
+        outputName: finalName,
+        normalizeToA4: subMode === 'gabung' ? normalizeToA4 : false
       });
 
       onUpdateMessage(msg.id, (prev) => ({
@@ -210,6 +244,10 @@ export function PdfToolCard({
           primaryBlob: built.blob,
           primaryLabel: 'PDF',
           previewImageUrl: undefined,
+          chainActions: [
+            { label: 'Kunci Password', targetTool: 'pdf', pdfSubMode: 'kunci' },
+            { label: 'Kecilkan Ukuran', targetTool: 'compress' }
+          ],
           ttlSeconds: 60,
           remoteJob: undefined
         }
@@ -233,197 +271,289 @@ export function PdfToolCard({
   return (
     <article className="tool-card" data-msg-card={msg.id}>
       <div
-        className="pb-3 border-b"
+        className="pb-3 border-b space-y-2.5"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
-        <h2>Olah &amp; Edit PDF</h2>
-        <p className="tool-card-subtitle">
-          Gabung, urutkan, putar, ambil halaman, tanda tangan, atau edit isi PDF.
-        </p>
-      </div>
+        <div>
+          <h2>Olah &amp; Edit PDF</h2>
+          <p className="tool-card-subtitle">
+            Gabung, urutkan, putar, ambil halaman, tanda tangan, edit isi, atau
+            kunci password PDF.
+          </p>
+        </div>
 
-      <div className="mt-3">
-        <PdfReorderList
-          pages={pages}
-          onReorderToIndex={onReorderToIndex}
-          onRotate={onRotatePage}
-          onEdit={(pageId) => setEditingPageId(pageId)}
-          onDuplicate={onDuplicatePage}
-          onRemove={onRemovePage}
-          onPreview={(file) =>
-            onOpenWorkbench({
-              type: 'file-preview',
-              msgId: msg.id,
-              file,
-              backToPdf: true
-            })
-          }
-        />
-      </div>
-
-      {importError && (
-        <p
-          className="mt-2 text-xs font-medium px-3 py-2 rounded-[8px]"
-          style={{
-            background: 'var(--danger-bg)',
-            color: 'var(--danger-fg)'
-          }}
-          role="alert"
-        >
-          {importError}
-        </p>
-      )}
-
-      {showOptions && (
         <div
-          className="mt-3 p-3 rounded-[10px] border grid grid-cols-1 sm:grid-cols-2 gap-3"
-          style={{
-            background: 'var(--bg-canvas)',
-            borderColor: 'var(--border-subtle)'
-          }}
+          className="grid grid-cols-3 gap-2"
+          role="tablist"
+          aria-label="Mode Olah dan Edit PDF"
         >
-          <div>
-            <label htmlFor={`pdf-range-${msg.id}`} className="field-label">
-              Ambil Halaman (opsional)
-            </label>
-            <input
-              id={`pdf-range-${msg.id}`}
-              type="text"
-              value={subsetRange}
-              onChange={(e) => setSubsetRange(e.target.value)}
-              placeholder="Semua (mis. 1-3, 5)"
-              className="field-input font-mono-tabular"
-            />
-          </div>
-
-          <div>
-            <label htmlFor={`pdf-outname-${msg.id}`} className="field-label">
-              Nama File Hasil (opsional)
-            </label>
-            <input
-              id={`pdf-outname-${msg.id}`}
-              type="text"
-              value={outputName}
-              onChange={(e) => setOutputName(e.target.value)}
-              placeholder="hasil-dokumen.pdf"
-              className="field-input"
-            />
-          </div>
+          {(
+            [
+              { id: 'gabung', label: 'Gabung' },
+              { id: 'edit', label: 'Edit' },
+              { id: 'kunci', label: 'Kunci' }
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={subMode === tab.id}
+              aria-pressed={subMode === tab.id}
+              data-pdf-tab={tab.id}
+              onClick={() => handleSelectSubMode(tab.id)}
+              className="preset-btn text-center !py-2 text-xs sm:text-sm font-semibold"
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
-      )}
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        accept="image/jpeg,image/png,image/webp,application/pdf,.docx,.pptx,.xlsx,.txt,.md"
-        className="visually-hidden"
-        aria-label="Tambah file untuk PDF"
-        onChange={(e) => {
-          const picked = Array.from(e.target.files || []);
-          void handleImportFiles(picked);
-          e.target.value = '';
-        }}
-      />
-
-      <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
-        <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center">
-          <button
-            type="button"
-            className="btn-secondary btn-sm whitespace-nowrap"
-            disabled={importing || msg.status === 'loading'}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <path d="M14 2v6h6" />
-              <path d="M12 12v6M9 15h6" />
-            </svg>
-            <span>{importing ? 'Memuat...' : `+ File (${pages.length})`}</span>
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-sm whitespace-nowrap"
-            disabled={importing || msg.status === 'loading'}
-            onClick={handleAddBlankPage}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="4" y="3" width="16" height="18" rx="2" />
-              <path d="M12 9v6M9 12h6" />
-            </svg>
-            <span>+ Kosong</span>
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-sm whitespace-nowrap"
-            aria-expanded={showOptions}
-            aria-pressed={showOptions}
-            aria-label="Atur pilihan halaman dan nama file"
-            onClick={() => setShowOptions((v) => !v)}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <line x1="4" y1="21" x2="4" y2="14" />
-              <line x1="4" y1="10" x2="4" y2="3" />
-              <line x1="12" y1="21" x2="12" y2="12" />
-              <line x1="12" y1="8" x2="12" y2="3" />
-              <line x1="20" y1="21" x2="20" y2="16" />
-              <line x1="20" y1="12" x2="20" y2="3" />
-              <line x1="1" y1="14" x2="7" y2="14" />
-              <line x1="9" y1="8" x2="15" y2="8" />
-              <line x1="17" y1="16" x2="23" y2="16" />
-            </svg>
-            <span>Opsi</span>
-          </button>
-        </div>
-
-        <button
-          type="button"
-          className="btn-primary w-full sm:w-auto sm:ml-auto whitespace-nowrap"
-          disabled={pages.length === 0 || importing || msg.status === 'loading'}
-          onClick={handleBuildPdf}
-        >
-          {pages.length > 0
-            ? `Simpan PDF (${formatBytesCompact(totalBytes)})`
-            : 'Simpan PDF'}
-        </button>
       </div>
 
-      <ResultCard
-        msg={msg}
-        onDeleteNow={onDeleteResult}
-        onRetry={handleBuildPdf}
-        onAnnounce={onAnnounce}
-      />
+      {subMode === 'kunci' ? (
+        <div className="mt-3">
+          <PdfLockToolCard
+            embedded
+            msg={msg}
+            status={status}
+            initialFile={msg.initialFile}
+            onUpdateMessage={onUpdateMessage}
+            onQuotaUpdated={onQuotaUpdated}
+            onVpnBlocked={onVpnBlocked}
+            onRequestTurnstile={onRequestTurnstile}
+            onDeleteResult={onDeleteResult}
+            onChainAction={onChainAction}
+            onAnnounce={onAnnounce}
+          />
+        </div>
+      ) : (
+        <>
+          {subMode === 'edit' && (
+            <div
+              className="mt-3 px-3 py-2.5 rounded-[10px] flex flex-wrap items-center justify-between gap-2 text-xs"
+              style={{
+                background: 'var(--bg-canvas)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--ink-secondary)'
+              }}
+            >
+              <span>
+                Ketuk ikon pensil di baris halaman untuk menulis teks, tanda
+                tangan, stabilo, atau coret isi PDF.
+              </span>
+              {pages.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm shrink-0"
+                  onClick={() => setEditingPageId(pages[0].id)}
+                >
+                  Edit Halaman 1
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="mt-3">
+            <PdfReorderList
+              pages={pages}
+              onReorderToIndex={onReorderToIndex}
+              onRotate={onRotatePage}
+              onEdit={(pageId) => setEditingPageId(pageId)}
+              onDuplicate={onDuplicatePage}
+              onRemove={onRemovePage}
+              onPreview={(file) =>
+                onOpenWorkbench({
+                  type: 'file-preview',
+                  msgId: msg.id,
+                  file,
+                  backToPdf: true
+                })
+              }
+            />
+          </div>
+
+          {importError && (
+            <p
+              className="mt-2 text-xs font-medium px-3 py-2 rounded-[8px]"
+              style={{
+                background: 'var(--danger-bg)',
+                color: 'var(--danger-fg)'
+              }}
+              role="alert"
+            >
+              {importError}
+            </p>
+          )}
+
+          {subMode === 'gabung' && showOptions && (
+            <div
+              className="mt-3 p-3 rounded-[10px] border space-y-3"
+              style={{
+                background: 'var(--bg-canvas)',
+                borderColor: 'var(--border-subtle)'
+              }}
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor={`pdf-range-${msg.id}`} className="field-label">
+                    Ambil Halaman (opsional)
+                  </label>
+                  <input
+                    id={`pdf-range-${msg.id}`}
+                    type="text"
+                    value={subsetRange}
+                    onChange={(e) => setSubsetRange(e.target.value)}
+                    placeholder="Semua (mis. 1-3, 5)"
+                    className="field-input font-mono-tabular"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor={`pdf-outname-${msg.id}`} className="field-label">
+                    Nama File Hasil (opsional)
+                  </label>
+                  <input
+                    id={`pdf-outname-${msg.id}`}
+                    type="text"
+                    value={outputName}
+                    onChange={(e) => setOutputName(e.target.value)}
+                    placeholder="hasil-dokumen.pdf"
+                    className="field-input"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2.5 min-h-[44px] cursor-pointer text-xs sm:text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={normalizeToA4}
+                  onChange={(e) => setNormalizeToA4(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--accent)]"
+                />
+                <span>Samakan ukuran semua halaman ke A4 agar rapi</span>
+              </label>
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,application/pdf,.docx,.pptx,.xlsx,.txt,.md"
+            className="visually-hidden"
+            aria-label="Tambah file untuk PDF"
+            onChange={(e) => {
+              const picked = Array.from(e.target.files || []);
+              void handleImportFiles(picked);
+              e.target.value = '';
+            }}
+          />
+
+          <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2">
+            <div
+              className={`grid ${subMode === 'gabung' ? 'grid-cols-3' : 'grid-cols-2'} gap-2 sm:flex sm:flex-wrap sm:items-center`}
+            >
+              <button
+                type="button"
+                className="btn-secondary btn-sm whitespace-nowrap"
+                disabled={importing || msg.status === 'loading'}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 2v6h6" />
+                  <path d="M12 12v6M9 15h6" />
+                </svg>
+                <span>{importing ? 'Memuat...' : `+ File (${pages.length})`}</span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-sm whitespace-nowrap"
+                disabled={importing || msg.status === 'loading'}
+                onClick={handleAddBlankPage}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="4" y="3" width="16" height="18" rx="2" />
+                  <path d="M12 9v6M9 12h6" />
+                </svg>
+                <span>+ Kosong</span>
+              </button>
+              {subMode === 'gabung' && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm whitespace-nowrap"
+                  aria-expanded={showOptions}
+                  aria-pressed={showOptions}
+                  aria-label="Atur pilihan halaman dan nama file"
+                  onClick={() => setShowOptions((v) => !v)}
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <line x1="4" y1="21" x2="4" y2="14" />
+                    <line x1="4" y1="10" x2="4" y2="3" />
+                    <line x1="12" y1="21" x2="12" y2="12" />
+                    <line x1="12" y1="8" x2="12" y2="3" />
+                    <line x1="20" y1="21" x2="20" y2="16" />
+                    <line x1="20" y1="12" x2="20" y2="3" />
+                    <line x1="1" y1="14" x2="7" y2="14" />
+                    <line x1="9" y1="8" x2="15" y2="8" />
+                    <line x1="17" y1="16" x2="23" y2="16" />
+                  </svg>
+                  <span>Opsi</span>
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="btn-primary w-full sm:w-auto sm:ml-auto whitespace-nowrap"
+              disabled={pages.length === 0 || importing || msg.status === 'loading'}
+              onClick={handleBuildPdf}
+            >
+              {pages.length > 0
+                ? `Simpan PDF (${formatBytesCompact(totalBytes)})`
+                : 'Simpan PDF'}
+            </button>
+          </div>
+
+          <ResultCard
+            msg={msg}
+            onDeleteNow={onDeleteResult}
+            onRetry={handleBuildPdf}
+            onChainAction={onChainAction}
+            onAnnounce={onAnnounce}
+          />
+        </>
+      )}
 
       <PdfEditorModal
         open={Boolean(editingPage)}

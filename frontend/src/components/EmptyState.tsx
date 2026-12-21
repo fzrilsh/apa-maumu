@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AppStatusResponse, ToolId } from '../types/tools';
 import {
+  TOOL_GROUPS,
   TOOLS,
   getToolBlockReason,
   MUMU_TIPS
@@ -132,74 +133,89 @@ export function EmptyState({
       </div>
 
       <div
-        className="w-full grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3"
+        className="w-full space-y-4"
         role="group"
         aria-label="Pilihan alat cepat"
       >
-        {TOOLS.map((tool, idx) => {
-          const reason = getToolBlockReason(tool, status);
-          const spanClass =
-            idx === TOOLS.length - 1 ? 'col-span-2 sm:col-span-1' : '';
-          const tiltDir: '' | 'left' | 'right' =
-            idx % 3 === 0 ? 'left' : idx % 3 === 2 ? 'right' : '';
-
-          const onEnter = () => {
-            if (reason) return;
-            setHoverReaction({
-              mood: 'penasaran',
-              speech: tool.mumuHint,
-              tilt: tiltDir,
-              tone: 'default'
-            });
-          };
-          const onLeave = () => {
-            setHoverReaction(null);
-          };
-
+        {TOOL_GROUPS.map((group) => {
+          const groupTools = TOOLS.filter((t) => t.group === group.id);
           return (
-            <button
-              key={tool.id}
-              type="button"
-              data-quick-tool={tool.id}
-              disabled={Boolean(reason)}
-              onClick={() => onSelectTool(tool.id)}
-              onPointerEnter={onEnter}
-              onFocus={onEnter}
-              onPointerLeave={onLeave}
-              onBlur={onLeave}
-              className={`quick-tile ${spanClass}`}
-            >
-              <div className="flex items-center justify-between gap-2 w-full">
-                <span
-                  className="w-8 h-8 rounded-[8px] flex items-center justify-center shrink-0"
-                  style={{
-                    background: 'var(--accent-soft)',
-                    color: 'var(--accent)'
-                  }}
-                >
-                  <ToolIcon toolId={tool.id} size={18} />
-                </span>
-                <span
-                  className="font-mono-tabular text-[0.72rem] font-medium"
-                  style={{
-                    color: reason ? 'var(--danger-fg)' : 'var(--ink-secondary)'
-                  }}
-                >
-                  {reason || tool.cmd}
-                </span>
+            <div key={group.id} className="space-y-2">
+              <h2
+                className="text-xs font-semibold tracking-wide uppercase px-0.5"
+                style={{ color: 'var(--ink-secondary)' }}
+              >
+                {group.label}
+              </h2>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                {groupTools.map((tool, idx) => {
+                  const reason = getToolBlockReason(tool, status);
+                  const tiltDir: '' | 'left' | 'right' =
+                    idx % 2 === 0 ? 'left' : 'right';
+
+                  const onEnter = () => {
+                    if (reason) return;
+                    setHoverReaction({
+                      mood: 'penasaran',
+                      speech: tool.mumuHint,
+                      tilt: tiltDir,
+                      tone: 'default'
+                    });
+                  };
+                  const onLeave = () => {
+                    setHoverReaction(null);
+                  };
+
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      data-quick-tool={tool.id}
+                      disabled={Boolean(reason)}
+                      onClick={() => onSelectTool(tool.id)}
+                      onPointerEnter={onEnter}
+                      onFocus={onEnter}
+                      onPointerLeave={onLeave}
+                      onBlur={onLeave}
+                      className="quick-tile"
+                    >
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span
+                          className="w-8 h-8 rounded-[8px] flex items-center justify-center shrink-0"
+                          style={{
+                            background: 'var(--accent-soft)',
+                            color: 'var(--accent)'
+                          }}
+                        >
+                          <ToolIcon toolId={tool.id} size={18} />
+                        </span>
+                        <span
+                          className="font-mono-tabular text-[0.72rem] font-medium"
+                          style={{
+                            color: reason
+                              ? 'var(--danger-fg)'
+                              : 'var(--ink-secondary)'
+                          }}
+                        >
+                          {reason || tool.cmd}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block font-semibold text-[0.9rem] leading-snug truncate">
+                          {tool.name}
+                        </span>
+                        <span
+                          className="block text-xs mt-0.5 leading-snug truncate"
+                          style={{ color: 'var(--ink-secondary)' }}
+                        >
+                          {tool.shortDesc}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
-              <div className="min-w-0">
-                <span className="block font-semibold text-[0.9rem] leading-snug truncate">
-                  {tool.name}
-                </span>
-                <span
-                  className="block text-xs mt-0.5 leading-snug truncate"
-                  style={{ color: 'var(--ink-secondary)' }}
-                >
-                  {tool.shortDesc}
-                </span>
-              </div>
-            </button>
+            </div>
           );
         })}
       </div>

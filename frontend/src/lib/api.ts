@@ -6,6 +6,7 @@ import type {
   CvInputPayload,
   CvReviewNotes,
   CvStructuredData,
+  PdfProtectAction,
   QuotaAuthorizeRequest,
   QuotaAuthorizeResponse,
   QuotaSnapshot,
@@ -178,6 +179,26 @@ export async function compressPdf(
   if (turnstileToken) form.append('turnstile_token', turnstileToken);
 
   const res = await fetch('/api/worker/compress-pdf', {
+    method: 'POST',
+    credentials: 'include',
+    body: form
+  });
+  return parseJsonOrThrow<WorkerResultResponse>(res);
+}
+
+export async function protectPdf(
+  file: File,
+  action: PdfProtectAction,
+  password: string,
+  turnstileToken?: string
+): Promise<WorkerResultResponse> {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('action', action);
+  form.append('password', password);
+  if (turnstileToken) form.append('turnstile_token', turnstileToken);
+
+  const res = await fetch('/api/worker/pdf-protect', {
     method: 'POST',
     credentials: 'include',
     body: form

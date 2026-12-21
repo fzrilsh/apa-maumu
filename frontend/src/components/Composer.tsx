@@ -1,21 +1,33 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { AttachedFileItem } from '../types/app';
-import type { AppStatusResponse, ToolId } from '../types/tools';
+import type { AppStatusResponse, PdfSubMode, ToolId } from '../types/tools';
 import {
+  PDF_SUB_COMMANDS,
   TOOLS,
   getToolBlockReason,
   getToolById
 } from '../lib/toolRegistry';
 import { ToolIcon } from './ToolIcon';
 
+interface SlashMenuEntry {
+  key: string;
+  toolId: ToolId;
+  pdfSubMode?: PdfSubMode;
+  cmd: string;
+  name: string;
+  menuDesc: string;
+  reason: string | null;
+}
+
 interface ComposerProps {
   status: AppStatusResponse;
   lockedToolId: ToolId | null;
+  lockedPdfSubMode?: PdfSubMode;
   hasMessages: boolean;
   attachedFiles: AttachedFileItem[];
   isSending?: boolean;
   onResetSession: () => void;
-  onSelectSlashTool: (toolId: ToolId) => void;
+  onSelectSlashTool: (toolId: ToolId, pdfSubMode?: PdfSubMode) => void;
   onPickFiles: (files: File[]) => void;
   onRemoveAttachedFile: (id: string) => void;
   onSubmitMessage: (text: string) => void;
@@ -25,6 +37,7 @@ interface ComposerProps {
 export function Composer({
   status,
   lockedToolId,
+  lockedPdfSubMode = 'gabung',
   hasMessages,
   attachedFiles,
   isSending = false,
@@ -43,19 +56,47 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const slashQuery =
-    inputValue.startsWith('/') && !inputValue.includes(' ')
-      ? inputValue.toLowerCase()
-      : '';
+  const trimmedLeft = inputValue.trimStart();
+  const isPdfSubQuery = /^\/pdf(?:\s+[a-z-]*)?$/i.test(trimmedLeft);
+  const isTopLevelSlash =
+    trimmedLeft.startsWith('/') && !trimmedLeft.includes(' ');
+  const slashQuery = trimmedLeft.toLowerCase();
 
-  const filteredTools = slashOpen
-    ? TOOLS.filter(
-        (t) =>
-          !slashQuery ||
-          t.cmd.toLowerCase().includes(slashQuery) ||
-          t.name.toLowerCase().includes(slashQuery) ||
-          t.shortDesc.toLowerCase().includes(slashQuery)
-      )
+  const pdfTool = getToolById('pdf');
+  const pdfReason = getToolBlockReason(pdfTool, status);
+
+  const filteredEntries: SlashMenuEntry[] = slashOpen
+    ? isPdfSubQuery
+      ? PDF_SUB_COMMANDS.filter(
+          (sub) =>
+            slashQuery === '/pdf' ||
+            slashQuery === '/pdf ' ||
+            sub.cmd.toLowerCase().includes(slashQuery) ||
+            sub.name.toLowerCase().includes(slashQuery)
+        ).map((sub) => ({
+          key: `pdf-${sub.subMode}`,
+          toolId: 'pdf' as const,
+          pdfSubMode: sub.subMode,
+          cmd: sub.cmd,
+          name: sub.name,
+          menuDesc: sub.menuDesc,
+          reason: pdfReason
+        }))
+      : TOOLS.filter(
+          (t) =>
+            !slashQuery ||
+            !isTopLevelSlash ||
+            t.cmd.toLowerCase().includes(slashQuery) ||
+            t.name.toLowerCase().includes(slashQuery) ||
+            t.shortDesc.toLowerCase().includes(slashQuery)
+        ).map((t) => ({
+          key: t.id,
+          toolId: t.id,
+          cmd: t.cmd,
+          name: t.name,
+          menuDesc: t.menuDesc,
+          reason: getToolBlockReason(t, status)
+        }))
     : [];
 
   useEffect(() => {
@@ -103,11 +144,15 @@ export function Composer({
   else if (lockedToolId) placeholder = 'Tulis catatan...';
 
   const lockedTool = lockedToolId ? getToolById(lockedToolId) : null;
+  const lockedSubMeta =
+    lockedTool?.id === 'pdf'
+      ? PDF_SUB_COMMANDS.find((s) => s.subMode === lockedPdfSubMode)
+      : undefined;
 
-  const handleChooseSlashTool = (toolId: ToolId) => {
+  const handleChooseSlashTool = (toolId: ToolId, pdfSubMode?: PdfSubMode) => {
     setSlashOpen(false);
     resetTextarea();
-    onSelectSlashTool(toolId);
+    onSelectSlashTool(toolId, pdfSubMode);
   };
 
   const handleSubmit = () => {
@@ -120,16 +165,16 @@ export function Composer({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (slashOpen && filteredTools.length > 0) {
+    if (slashOpen && filteredEntries.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSlashActiveIdx((prev) => (prev + 1) % filteredTools.length);
+        setSlashActiveIdx((prev) => (prev + 1) % filteredEntries.length);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
         setSlashActiveIdx(
-          (prev) => (prev - 1 + filteredTools.length) % filteredTools.length
+          (prev) => (prev - 1 + filteredEntries.length) % filteredEntries.length
         );
         return;
       }
@@ -141,9 +186,9 @@ export function Composer({
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-        const chosen = filteredTools[slashActiveIdx] || filteredTools[0];
-        if (chosen && !getToolBlockReason(chosen, status)) {
-          handleChooseSlashTool(chosen.id);
+        const chosen = filteredEntries[slashActiveIdx] || filteredEntries[0];
+        if (chosen && !chosen.reason) {
+          handleChooseSlashTool(chosen.toolId, chosen.pdfSubMode);
         }
         return;
       }
@@ -159,7 +204,7 @@ export function Composer({
   return (
     <div className="composer-dock">
       <div className="composer-box" ref={containerRef}>
-        {slashOpen && filteredTools.length > 0 && (
+        {slashOpen && filteredEntries.length > 0 && (
           <div
             id="slash-menu"
             className="slash-menu"
@@ -171,7 +216,9 @@ export function Composer({
                 className="text-xs font-semibold"
                 style={{ color: 'var(--ink-secondary)' }}
               >
-                Pilih alat yang kamu butuhin
+                {isPdfSubQuery
+                  ? 'Pilih mode Olah & Edit PDF'
+                  : 'Pilih alat yang kamu butuhin'}
               </span>
               <span
                 className="text-xs font-mono-tabular"
@@ -181,61 +228,61 @@ export function Composer({
               </span>
             </div>
             <div id="slash-menu-list" className="flex flex-col gap-0.5">
-              {filteredTools.map((tool, idx) => {
-                const reason = getToolBlockReason(tool, status);
-                return (
-                  <button
-                    key={tool.id}
-                    type="button"
-                    role="option"
-                    aria-selected={idx === slashActiveIdx}
-                    data-tool-id={tool.id}
-                    data-active={idx === slashActiveIdx}
-                    disabled={Boolean(reason)}
-                    onClick={() => handleChooseSlashTool(tool.id)}
-                    className="slash-item"
+              {filteredEntries.map((entry, idx) => (
+                <button
+                  key={entry.key}
+                  type="button"
+                  role="option"
+                  aria-selected={idx === slashActiveIdx}
+                  data-tool-id={entry.toolId}
+                  data-pdf-submode={entry.pdfSubMode}
+                  data-active={idx === slashActiveIdx}
+                  disabled={Boolean(entry.reason)}
+                  onClick={() =>
+                    handleChooseSlashTool(entry.toolId, entry.pdfSubMode)
+                  }
+                  className="slash-item"
+                >
+                  <span
+                    className="w-8 h-8 rounded-[8px] flex items-center justify-center shrink-0"
+                    style={{
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent)'
+                    }}
                   >
+                    <ToolIcon toolId={entry.toolId} size={18} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-sm truncate">
+                      {entry.name}
+                    </span>
                     <span
-                      className="w-8 h-8 rounded-[8px] flex items-center justify-center shrink-0"
+                      className="block text-xs truncate mt-0.5"
+                      style={{ color: 'var(--ink-secondary)' }}
+                    >
+                      {entry.menuDesc}
+                    </span>
+                  </span>
+                  {entry.reason ? (
+                    <span
+                      className="text-[0.7rem] font-medium px-2 py-0.5 rounded-[6px]"
                       style={{
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent)'
+                        background: 'var(--danger-bg)',
+                        color: 'var(--danger-fg)'
                       }}
                     >
-                      <ToolIcon toolId={tool.id} size={18} />
+                      {entry.reason}
                     </span>
-                    <span className="min-w-0">
-                      <span className="block font-semibold text-sm truncate">
-                        {tool.name}
-                      </span>
-                      <span
-                        className="block text-xs truncate mt-0.5"
-                        style={{ color: 'var(--ink-secondary)' }}
-                      >
-                        {tool.menuDesc}
-                      </span>
+                  ) : (
+                    <span
+                      className="font-mono-tabular text-xs font-medium whitespace-nowrap"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      {entry.cmd}
                     </span>
-                    {reason ? (
-                      <span
-                        className="text-[0.7rem] font-medium px-2 py-0.5 rounded-[6px]"
-                        style={{
-                          background: 'var(--danger-bg)',
-                          color: 'var(--danger-fg)'
-                        }}
-                      >
-                        {reason}
-                      </span>
-                    ) : (
-                      <span
-                        className="font-mono-tabular text-xs font-medium"
-                        style={{ color: 'var(--accent)' }}
-                      >
-                        {tool.cmd}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                  )}
+                </button>
+              ))}
             </div>
           </div>
         )}
@@ -260,20 +307,20 @@ export function Composer({
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     id="locked-tool-cmd"
-                    className="font-mono-tabular text-xs font-semibold px-2 py-0.5 rounded-[6px]"
+                    className="font-mono-tabular text-xs font-semibold px-2 py-0.5 rounded-[6px] whitespace-nowrap"
                     style={{
                       background: 'var(--accent-soft)',
                       color: 'var(--accent)'
                     }}
                   >
-                    {lockedTool.cmd}
+                    {lockedSubMeta ? lockedSubMeta.cmd : lockedTool.cmd}
                   </span>
                   <span
                     id="locked-tool-desc"
                     className="text-xs font-medium truncate"
                     style={{ color: 'var(--ink-secondary)' }}
                   >
-                    {lockedTool.name}
+                    {lockedSubMeta ? lockedSubMeta.name : lockedTool.name}
                   </span>
                 </div>
               ) : (
@@ -423,7 +470,7 @@ export function Composer({
                 onFocus={() =>
                   onFocusStateChange(
                     true,
-                    inputValue.startsWith('/') && !inputValue.includes(' ')
+                    inputValue.trimStart().startsWith('/')
                   )
                 }
                 onBlur={() => onFocusStateChange(false, false)}
@@ -431,7 +478,10 @@ export function Composer({
                   const val = e.target.value;
                   setInputValue(val);
                   resizeTextarea(e.target);
-                  const isSlash = val.startsWith('/') && !val.includes(' ');
+                  const tLeft = val.trimStart();
+                  const isSlash =
+                    (tLeft.startsWith('/') && !tLeft.includes(' ')) ||
+                    /^\/pdf(?:\s+[a-z-]*)?$/i.test(tLeft);
                   if (isSlash) {
                     setSlashActiveIdx(0);
                     setSlashOpen(true);

@@ -8,10 +8,10 @@ import (
 
 const (
 	MaxFileBytesPerDay int64 = 0 // unlimited
-	MaxCVPerDay        int   = 2
+	MaxCVPerDay        int   = 0 // unlimited (global AI circuit breaker only)
 	MaxQRPerDay        int   = 0 // unlimited
 	MaxAIMsgPerDay     int   = 0 // unlimited
-	SoftIPMultiplier   int   = 3 // applies to /cv: 3 devices x 2 = 6/day per IP
+	SoftIPMultiplier   int   = 3
 
 	CircuitKeyGeminiGlobal = "gemini_global_quota"
 )
@@ -148,7 +148,7 @@ type Store interface {
 // ValidateQuotaTool checks whether a tool name is valid for quota authorization.
 func ValidateQuotaTool(tool string) bool {
 	switch tool {
-	case "pdf", "word", "cv", "pas-photo", "compress", "extract", "qr":
+	case "pdf", "scan", "word", "berkas", "cv", "surat", "pas-photo", "compress", "extract", "qr":
 		return true
 	default:
 		return false

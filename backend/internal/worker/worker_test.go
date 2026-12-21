@@ -58,6 +58,26 @@ func (f fakeRunner) CompressPDF(ctx context.Context, inputPath, outputPath, _ st
 	return os.WriteFile(outputPath, []byte("%PDF-1.4\n%small\n"), 0o600)
 }
 
+func (f fakeRunner) ProtectPDF(ctx context.Context, inputPath, outputPath, action, password string) error {
+	if f.onRun != nil {
+		f.onRun(inputPath)
+	}
+	if f.delay > 0 {
+		select {
+		case <-time.After(f.delay):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if f.failErr != nil {
+		return f.failErr
+	}
+	if action == "unlock" && password == "wrong-pw" {
+		return ErrWrongPassword
+	}
+	return os.WriteFile(outputPath, []byte("%PDF-1.4\n%protected\n"), 0o600)
+}
+
 func buildMinimalDocxBytes(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -238,5 +258,62 @@ func TestWorkerHMACDownloadReaperAndInstantDelete(t *testing.T) {
 	}
 	if _, _, err := wk.ResolveDownload(res3.JobID, sig3, exp3); !errors.Is(err, ErrFileExpired) {
 		t.Fatalf("expected ErrFileExpired after instant delete, got %v", err)
+	}
+}
+
+func TestWorkerProtectPDFAndErrors(t *testing.T) {
+	tmp := t.TempDir()
+	g := security.NewGuard(config.Config{AppHMACSecret: "protect-secret"}, store.NewMemoryStore())
+	wk, err := NewWorker(tmp, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wk.SetRunner(fakeRunner{})
+
+	// 1) Invalid params
+	if _, err := wk.ProtectPDF(context.Background(), "doc.pdf", []byte("%PDF-1.4\nok"), "invalid", "secret"); !errors.Is(err, ErrInvalidProtectParams) {
+		t.Fatalf("expected ErrInvalidProtectParams for bad action, got %v", err)
+	}
+	if _, err := wk.ProtectPDF(context.Background(), "doc.pdf", []byte("%PDF-1.4\nok"), "lock", ""); !errors.Is(err, ErrInvalidProtectParams) {
+		t.Fatalf("expected ErrInvalidProtectParams for empty password, got %v", err)
+	}
+	if _, err := wk.ProtectPDF(context.Background(), "doc.pdf", []byte("%PDF-1.4\nok"), "lock", strings.Repeat("a", 129)); !errors.Is(err, ErrInvalidProtectParams) {
+		t.Fatalf("expected ErrInvalidProtectParams for >128 char password, got %v", err)
+	}
+
+	// 2) Lock success deletes input immediately and writes output
+	resLock, err := wk.ProtectPDF(context.Background(), "kontrak.pdf", []byte("%PDF-1.4\ndata"), "lock", "rahasia123")
+	if err != nil {
+		t.Fatalf("expected lock success, got %v", err)
+	}
+	if resLock.Filename != "kontrak-terkunci.pdf" || resLock.TTLSeconds != 60 {
+		t.Fatalf("unexpected lock result: %+v", resLock)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, resLock.JobID, "input.pdf")); !os.IsNotExist(err) {
+		t.Fatalf("expected input.pdf to be deleted immediately")
+	}
+
+	// 3) Unlock success
+	resUnlock, err := wk.ProtectPDF(context.Background(), "kontrak.pdf", []byte("%PDF-1.4\ndata"), "unlock", "rahasia123")
+	if err != nil {
+		t.Fatalf("expected unlock success, got %v", err)
+	}
+	if resUnlock.Filename != "kontrak-terbuka.pdf" {
+		t.Fatalf("expected kontrak-terbuka.pdf, got %q", resUnlock.Filename)
+	}
+
+	// 4) Wrong password cleans up jobDir and returns ErrWrongPassword
+	if _, err := wk.ProtectPDF(context.Background(), "kontrak.pdf", []byte("%PDF-1.4\ndata"), "unlock", "wrong-pw"); !errors.Is(err, ErrWrongPassword) {
+		t.Fatalf("expected ErrWrongPassword, got %v", err)
+	}
+
+	// 5) Missing qpdf returns ErrToolUnavailable
+	wkUnavailable, err := NewWorker(t.TempDir(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wkUnavailable.SetRunner(fakeRunner{failErr: ErrToolUnavailable})
+	if _, err := wkUnavailable.ProtectPDF(context.Background(), "kontrak.pdf", []byte("%PDF-1.4\ndata"), "lock", "secret"); !errors.Is(err, ErrToolUnavailable) {
+		t.Fatalf("expected ErrToolUnavailable, got %v", err)
 	}
 }

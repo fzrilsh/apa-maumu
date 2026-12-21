@@ -350,4 +350,29 @@ describe('pdfEngine studio capabilities', () => {
     const texts = await extractAllPdfText(outBytes);
     expect(texts[0]).toContain('Catatan mikro 1pt');
   });
+
+  it('normalizes non-A4 portrait and landscape PDF pages uniformly to A4 when normalizeToA4 is true', async () => {
+    const src = await PDFDocument.create();
+    const smallPortrait = src.addPage([300, 500]);
+    smallPortrait.drawText('Non-A4 Potret');
+    const wideLandscape = src.addPage([900, 450]);
+    wideLandscape.drawText('Non-A4 Lanskap');
+    const srcBytes = new Uint8Array(await src.save());
+    const file = new File([srcBytes], 'campuran.pdf', { type: 'application/pdf' });
+
+    const imported = await importPdfPages([file]);
+    const built = await buildMergedPdf(imported, {
+      outputName: 'berkas-seragam-a4',
+      normalizeToA4: true
+    });
+
+    expect(built.pageCount).toBe(2);
+    const outDoc = await PDFDocument.load(new Uint8Array(await built.blob.arrayBuffer()));
+    // Page 0: A4 portrait (595.28 x 841.89)
+    expect(Math.round(outDoc.getPage(0).getWidth())).toBe(595);
+    expect(Math.round(outDoc.getPage(0).getHeight())).toBe(842);
+    // Page 1: A4 landscape (841.89 x 595.28)
+    expect(Math.round(outDoc.getPage(1).getWidth())).toBe(842);
+    expect(Math.round(outDoc.getPage(1).getHeight())).toBe(595);
+  });
 });

@@ -32,6 +32,16 @@ func (stubWorkerRunner) CompressPDF(_ context.Context, _, outputPath, _ string) 
 	return os.WriteFile(outputPath, []byte("%PDF-1.4\ncompressed-ok"), 0o600)
 }
 
+func (stubWorkerRunner) ProtectPDF(_ context.Context, _, outputPath, action, password string) error {
+	if action == "unlock" && password == "wrong-pw" {
+		return worker.ErrWrongPassword
+	}
+	if password == "missing-qpdf" {
+		return worker.ErrToolUnavailable
+	}
+	return os.WriteFile(outputPath, []byte("%PDF-1.4\nprotected-"+action), 0o600)
+}
+
 func setupTestServer(t *testing.T, geminiHandler http.HandlerFunc) (http.Handler, *config.Config) {
 	t.Helper()
 
@@ -227,42 +237,41 @@ func TestNoRealIPSpoofingCleanQuotaErrorsAndNoBurnOnAIFailure(t *testing.T) {
 	srvNoTrust := NewServer(cfgNoTrust, st, g, gem, wk)
 	routerNoTrust := srvNoTrust.Router()
 
-	// Consume 2x /cv via authorize from RemoteAddr 10.0.0.5
-	req1 := httptest.NewRequest(http.MethodPost, "/api/quota/authorize", bytes.NewBufferString(`{"tool":"cv","size_bytes":0}`))
-	req1.RemoteAddr = "10.0.0.5:1111"
-	req1.Header.Set("X-Forwarded-For", "1.2.3.4")
-	rec1 := httptest.NewRecorder()
-	routerNoTrust.ServeHTTP(rec1, req1)
-	if rec1.Code != http.StatusOK {
-		t.Fatalf("first cv authorize should pass, got %d", rec1.Code)
+	// Consume 3x /cv via authorize from RemoteAddr 10.0.0.5 (unlimited per-user quota; TRUST_CF_HEADERS=false ignores spoofed IP headers)
+	var cookie *http.Cookie
+	for i := 1; i <= 3; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/quota/authorize", bytes.NewBufferString(`{"tool":"cv","size_bytes":0}`))
+		req.RemoteAddr = fmt.Sprintf("10.0.0.5:%d", 1110+i)
+		req.Header.Set("X-Forwarded-For", fmt.Sprintf("1.2.3.%d", i))
+		req.Header.Set("CF-Connecting-IP", fmt.Sprintf("9.9.9.%d", i))
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		routerNoTrust.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("cv authorize #%d should pass under unlimited per-user policy, got %d: %s", i, rec.Code, rec.Body.String())
+		}
+		if cookie == nil {
+			cookie = rec.Result().Cookies()[0]
+		}
 	}
-	cookie := rec1.Result().Cookies()[0]
-
-	req1b := httptest.NewRequest(http.MethodPost, "/api/quota/authorize", bytes.NewBufferString(`{"tool":"cv","size_bytes":0}`))
-	req1b.RemoteAddr = "10.0.0.5:1112"
-	req1b.AddCookie(cookie)
-	rec1b := httptest.NewRecorder()
-	routerNoTrust.ServeHTTP(rec1b, req1b)
-	if rec1b.Code != http.StatusOK {
-		t.Fatalf("second cv authorize should pass under 2x/day limit, got %d", rec1b.Code)
+	// Rate limiter tracks real RemoteAddr 10.0.0.5 (chatLimiter burst=8), NOT spoofed CF/XFF headers!
+	var gotRateLimit bool
+	for i := 0; i < 9; i++ {
+		reqRL := httptest.NewRequest(http.MethodPost, "/api/chat", bytes.NewBufferString(`{"mode":"route","message":"halo"}`))
+		reqRL.RemoteAddr = "10.0.0.5:3333"
+		reqRL.Header.Set("X-Forwarded-For", fmt.Sprintf("8.8.8.%d", i+1))
+		reqRL.Header.Set("CF-Connecting-IP", fmt.Sprintf("7.7.7.%d", i+1))
+		recRL := httptest.NewRecorder()
+		routerNoTrust.ServeHTTP(recRL, reqRL)
+		if recRL.Code == http.StatusTooManyRequests {
+			gotRateLimit = true
+			break
+		}
 	}
-
-	// 3rd /cv attempt trying to spoof X-Forwarded-For & CF-Connecting-IP must still hit 429 with clean Indonesian message
-	req2 := httptest.NewRequest(http.MethodPost, "/api/quota/authorize", bytes.NewBufferString(`{"tool":"cv","size_bytes":0}`))
-	req2.RemoteAddr = "10.0.0.5:2222"
-	req2.Header.Set("X-Forwarded-For", "5.6.7.8")
-	req2.Header.Set("CF-Connecting-IP", "9.9.9.9")
-	req2.AddCookie(cookie)
-	rec2 := httptest.NewRecorder()
-	routerNoTrust.ServeHTTP(rec2, req2)
-	if rec2.Code != http.StatusTooManyRequests {
-		t.Fatalf("expected 429 on 3rd cv even with spoofed headers, got %d", rec2.Code)
-	}
-	var errBody map[string]any
-	_ = json.Unmarshal(rec2.Body.Bytes(), &errBody)
-	msg, _ := errBody["message"].(string)
-	if msg == "" || strings.Contains(msg, "daily quota exceeded") {
-		t.Fatalf("expected clean Indonesian quota message without internal prefix, got %q", msg)
+	if !gotRateLimit {
+		t.Fatalf("expected TRUST_CF_HEADERS=false to share RemoteAddr rate-limit bucket instead of trusting spoofed headers")
 	}
 
 	// 2) AI_NOT_CONFIGURED on /api/chat mode=cv must NOT burn 1x/day CV quota
@@ -407,5 +416,132 @@ func TestHardenedSecurityHeadersCSRFBodyLimitRateLimitAndOutOfScopeCV(t *testing
 	}
 	if lastCode != http.StatusTooManyRequests || retryAfter == "" {
 		t.Fatalf("expected 429 RATE_LIMITED with Retry-After on 9th /api/chat burst, got code=%d retryAfter=%q", lastCode, retryAfter)
+	}
+}
+
+func TestProtectPDFEndpointAndSuratTableChatModes(t *testing.T) {
+	router, _ := setupTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if bytes.Contains(raw, []byte("bantu tanda tangan pdf")) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"candidates": []map[string]any{
+					{"content": map[string]any{"parts": []map[string]string{
+						{"text": `{"in_scope":true,"reply":"Buka editor PDF lewat /pdf edit ya.","suggested_tool":"pdf","suggested_sub_mode":"edit"}`},
+					}}},
+				},
+			})
+			return
+		}
+		if bytes.Contains(raw, []byte("untrusted_surat_data")) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"candidates": []map[string]any{
+					{"content": map[string]any{"parts": []map[string]string{
+						{"text": `{"in_scope":true,"reply":"Surat izin siap.","surat_data":{"judul":"SURAT IZIN","kotaTanggal":"Bandung, 21 Desember 2026","perihal":"Izin Tidak Masuk","tujuanNama":"HRD","salamPembuka":"Dengan hormat,","paragrafPembuka":"Pembuka.","paragrafIsi":["Isi surat."],"paragrafPenutup":"Penutup.","salamPenutup":"Hormat saya,","namaPenandatangan":"Sari","butuhMeterai":false}}`},
+					}}},
+				},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"candidates": []map[string]any{
+				{"content": map[string]any{"parts": []map[string]string{
+					{"text": `{"in_scope":true,"reply":"Tabel siap.","table_data":{"title":"Nota","headers":["Item","Harga"],"rows":[["Pulpen","5000"]]}}`},
+				}}},
+			},
+		})
+	})
+
+	// 1) All 10 top-level tools (incl. new scan, surat, berkas) authorize cleanly
+	for _, tool := range []string{"pdf", "scan", "word", "berkas", "cv", "surat", "pas-photo", "compress", "extract", "qr"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/quota/authorize", bytes.NewBufferString(fmt.Sprintf(`{"tool":%q,"size_bytes":1024}`, tool)))
+		req.RemoteAddr = "10.0.1.1:1111"
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("authorize tool %s failed: %d %s", tool, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 2) /api/chat mode=surat & mode=table
+	reqSurat := httptest.NewRequest(http.MethodPost, "/api/chat", bytes.NewBufferString(`{"mode":"surat","message":"buat surat izin","surat_input":{"type":"izin"}}`))
+	reqSurat.RemoteAddr = "10.0.1.2:1111"
+	recSurat := httptest.NewRecorder()
+	router.ServeHTTP(recSurat, reqSurat)
+	if recSurat.Code != http.StatusOK || !bytes.Contains(recSurat.Body.Bytes(), []byte(`"surat_data"`)) {
+		t.Fatalf("expected 200 with surat_data, got %d: %s", recSurat.Code, recSurat.Body.String())
+	}
+
+	reqTable := httptest.NewRequest(http.MethodPost, "/api/chat", bytes.NewBufferString(`{"mode":"table","message":"rapikan tabel","table_input":{"rawText":"Pulpen 5000"}}`))
+	reqTable.RemoteAddr = "10.0.1.3:1111"
+	recTable := httptest.NewRecorder()
+	router.ServeHTTP(recTable, reqTable)
+	if recTable.Code != http.StatusOK || !bytes.Contains(recTable.Body.Bytes(), []byte(`"table_data"`)) {
+		t.Fatalf("expected 200 with table_data, got %d: %s", recTable.Code, recTable.Body.String())
+	}
+
+	// 2b) /api/chat mode=route returns suggested_sub_mode for /pdf sub-commands
+	reqRouteSub := httptest.NewRequest(http.MethodPost, "/api/chat", bytes.NewBufferString(`{"mode":"route","message":"bantu tanda tangan pdf"}`))
+	reqRouteSub.RemoteAddr = "10.0.1.5:1111"
+	recRouteSub := httptest.NewRecorder()
+	router.ServeHTTP(recRouteSub, reqRouteSub)
+	if recRouteSub.Code != http.StatusOK || !bytes.Contains(recRouteSub.Body.Bytes(), []byte(`"suggested_sub_mode":"edit"`)) {
+		t.Fatalf("expected 200 with suggested_sub_mode=edit, got %d: %s", recRouteSub.Code, recRouteSub.Body.String())
+	}
+
+	// 3) POST /api/worker/pdf-protect validation, error mapping, and lock success
+	makeProtectReq := func(action, password string, fileData []byte) *http.Request {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		_ = mw.WriteField("action", action)
+		_ = mw.WriteField("password", password)
+		fw, _ := mw.CreateFormFile("file", "dokumen.pdf")
+		_, _ = fw.Write(fileData)
+		_ = mw.Close()
+		req := httptest.NewRequest(http.MethodPost, "/api/worker/pdf-protect", &body)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.RemoteAddr = "10.0.1.4:1111"
+		return req
+	}
+
+	// Bad action -> 400 BAD_REQUEST
+	recBad := httptest.NewRecorder()
+	router.ServeHTTP(recBad, makeProtectReq("crack", "pw", []byte("%PDF-1.4\n")))
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on bad action, got %d", recBad.Code)
+	}
+
+	// Wrong password -> 400 WRONG_PASSWORD
+	recWrong := httptest.NewRecorder()
+	router.ServeHTTP(recWrong, makeProtectReq("unlock", "wrong-pw", []byte("%PDF-1.4\n")))
+	if recWrong.Code != http.StatusBadRequest || !bytes.Contains(recWrong.Body.Bytes(), []byte(`"WRONG_PASSWORD"`)) {
+		t.Fatalf("expected 400 WRONG_PASSWORD, got %d: %s", recWrong.Code, recWrong.Body.String())
+	}
+
+	// Missing qpdf -> 503 TOOL_UNAVAILABLE
+	recUnavail := httptest.NewRecorder()
+	router.ServeHTTP(recUnavail, makeProtectReq("lock", "missing-qpdf", []byte("%PDF-1.4\n")))
+	if recUnavail.Code != http.StatusServiceUnavailable || !bytes.Contains(recUnavail.Body.Bytes(), []byte(`"TOOL_UNAVAILABLE"`)) {
+		t.Fatalf("expected 503 TOOL_UNAVAILABLE, got %d: %s", recUnavail.Code, recUnavail.Body.String())
+	}
+
+	// Lock success -> 200 & HMAC download works
+	recOK := httptest.NewRecorder()
+	router.ServeHTTP(recOK, makeProtectReq("lock", "rahasia123", []byte("%PDF-1.4\n")))
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 on lock, got %d: %s", recOK.Code, recOK.Body.String())
+	}
+	var okBody struct {
+		Filename    string `json:"filename"`
+		DownloadURL string `json:"download_url"`
+		TTLSeconds  int    `json:"ttl_seconds"`
+	}
+	_ = json.Unmarshal(recOK.Body.Bytes(), &okBody)
+	if okBody.Filename != "dokumen-terkunci.pdf" || okBody.TTLSeconds != 60 {
+		t.Fatalf("unexpected protect response: %+v", okBody)
+	}
+	recDL := httptest.NewRecorder()
+	router.ServeHTTP(recDL, httptest.NewRequest(http.MethodGet, okBody.DownloadURL, nil))
+	if recDL.Code != http.StatusOK || !bytes.HasPrefix(recDL.Body.Bytes(), []byte("%PDF-1.4")) {
+		t.Fatalf("expected PDF download from protect job, got %d", recDL.Code)
 	}
 }

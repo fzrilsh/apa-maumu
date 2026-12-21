@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"apamaumu/backend/internal/security"
 	"apamaumu/backend/internal/store"
@@ -37,8 +38,11 @@ var (
 	ErrServiceBusy      = errors.New("worker service busy")
 	ErrInvalidFileType  = errors.New("invalid or unsupported file format")
 	ErrFileTooLarge     = errors.New("file exceeds 25 MB per-file upload limit")
-	ErrInvalidSignature = errors.New("invalid file signature")
-	ErrFileExpired      = errors.New("file expired or already deleted")
+	ErrInvalidSignature     = errors.New("invalid file signature")
+	ErrFileExpired          = errors.New("file expired or already deleted")
+	ErrWrongPassword        = errors.New("wrong pdf password")
+	ErrToolUnavailable      = errors.New("worker tool unavailable")
+	ErrInvalidProtectParams = errors.New("invalid pdf protect parameters")
 
 	validJobIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{8,64}$`)
 )
@@ -65,10 +69,11 @@ type JobResult struct {
 	TTLSeconds    int    `json:"ttl_seconds"`
 }
 
-// Runner abstracts external CLI execution (soffice / gs) for testability.
+// Runner abstracts external CLI execution (soffice / gs / qpdf) for testability.
 type Runner interface {
 	OfficeToPDF(ctx context.Context, inputPath, outDir, profileDir string) error
 	CompressPDF(ctx context.Context, inputPath, outputPath, level string) error
+	ProtectPDF(ctx context.Context, inputPath, outputPath, action, password string) error
 }
 
 type execRunner struct{}
@@ -121,6 +126,46 @@ func (execRunner) CompressPDF(ctx context.Context, inputPath, outputPath, level 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("ghostscript failed: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (execRunner) ProtectPDF(ctx context.Context, inputPath, outputPath, action, password string) error {
+	if _, err := exec.LookPath("qpdf"); err != nil {
+		return ErrToolUnavailable
+	}
+
+	var args []string
+	switch action {
+	case "lock":
+		args = []string{"--encrypt", password, password, "256", "--", inputPath, outputPath}
+	case "unlock":
+		args = []string{"--password=" + password, "--decrypt", inputPath, outputPath}
+	default:
+		return ErrInvalidProtectParams
+	}
+
+	cmd := exec.CommandContext(ctx, "qpdf", args...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return ErrToolUnavailable
+		}
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 3 {
+			// qpdf exit code 3 means output was generated with minor warnings.
+			if info, statErr := os.Stat(outputPath); statErr == nil && info.Size() > 0 {
+				return nil
+			}
+		}
+		lowerOut := strings.ToLower(string(out))
+		if strings.Contains(lowerOut, "invalid password") ||
+			strings.Contains(lowerOut, "incorrect password") ||
+			(action == "unlock" && strings.Contains(lowerOut, "password")) {
+			return ErrWrongPassword
+		}
+		// Never include password or raw command output in error messages.
+		return fmt.Errorf("qpdf %s failed: %w", action, err)
 	}
 	return nil
 }
@@ -363,6 +408,64 @@ func (w *Worker) CompressPDF(ctx context.Context, origFilename string, data []by
 	return w.finalizeJob(jobID, jobDir, outFilename, int64(len(data)), outInfo.Size())
 }
 
+// ProtectPDF locks or unlocks a PDF using qpdf behind the concurrency=1 semaphore with 1-minute TTL.
+func (w *Worker) ProtectPDF(ctx context.Context, origFilename string, data []byte, action, password string) (JobResult, error) {
+	action = strings.ToLower(strings.TrimSpace(action))
+	if action != "lock" && action != "unlock" {
+		return JobResult{}, ErrInvalidProtectParams
+	}
+	if password == "" || utf8.RuneCountInString(password) > 128 {
+		return JobResult{}, ErrInvalidProtectParams
+	}
+	if int64(len(data)) > MaxUploadBytes {
+		return JobResult{}, ErrFileTooLarge
+	}
+	if !ValidatePDFMagic(data) {
+		return JobResult{}, ErrInvalidFileType
+	}
+
+	release, err := w.acquireSemaphore(ctx)
+	if err != nil {
+		return JobResult{}, err
+	}
+	defer release()
+
+	jobID := generateJobID()
+	jobDir := filepath.Join(w.tempDir, jobID)
+	if err := os.MkdirAll(jobDir, 0o750); err != nil {
+		return JobResult{}, err
+	}
+
+	inputPath := filepath.Join(jobDir, "input.pdf")
+	outputPDF := filepath.Join(jobDir, outputFileName)
+	if err := os.WriteFile(inputPath, data, 0o600); err != nil {
+		_ = os.RemoveAll(jobDir)
+		return JobResult{}, err
+	}
+
+	// Remove input file immediately after qpdf finishes.
+	defer func() {
+		_ = os.Remove(inputPath)
+	}()
+
+	execCtx, cancel := context.WithTimeout(ctx, w.execTimeout)
+	defer cancel()
+
+	if err := w.runner.ProtectPDF(execCtx, inputPath, outputPDF, action, password); err != nil {
+		_ = os.RemoveAll(jobDir)
+		return JobResult{}, err
+	}
+
+	outInfo, err := os.Stat(outputPDF)
+	if err != nil {
+		_ = os.RemoveAll(jobDir)
+		return JobResult{}, fmt.Errorf("missing protected pdf output: %w", err)
+	}
+
+	outFilename := buildProtectedFilename(origFilename, action)
+	return w.finalizeJob(jobID, jobDir, outFilename, int64(len(data)), outInfo.Size())
+}
+
 func (w *Worker) finalizeJob(jobID, jobDir, filename string, origBytes, sizeBytes int64) (JobResult, error) {
 	now := w.nowFunc()
 	expiresAt := now.Add(w.ttl)
@@ -563,4 +666,23 @@ func buildCompressedFilename(name string) string {
 		stem = "kompres"
 	}
 	return stem + "-kompres.pdf"
+}
+
+func buildProtectedFilename(name, action string) string {
+	suffix := "-terkunci.pdf"
+	fallback := "dokumen-terkunci.pdf"
+	if action == "unlock" {
+		suffix = "-terbuka.pdf"
+		fallback = "dokumen-terbuka.pdf"
+	}
+	base := filepath.Base(strings.TrimSpace(name))
+	if base == "" || base == "." || base == "/" {
+		return fallback
+	}
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	if stem == "" {
+		return fallback
+	}
+	return stem + suffix
 }

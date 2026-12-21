@@ -1,11 +1,16 @@
 export type ToolId =
   | 'pdf'
+  | 'scan'
   | 'word'
+  | 'berkas'
   | 'cv'
+  | 'surat'
   | 'pas-photo'
   | 'compress'
   | 'extract'
   | 'qr';
+
+export type PdfSubMode = 'gabung' | 'edit' | 'kunci';
 
 export interface QuotaSnapshot {
   file_bytes_used: number;
@@ -158,6 +163,7 @@ export interface PdfBuildOptions {
   outputName?: string;
   pageNumbers?: PdfPageNumberPosition;
   pageNumberFormat?: 'simple' | 'of-total';
+  normalizeToA4?: boolean;
 }
 
 export interface PdfPageItem {
@@ -326,20 +332,125 @@ export interface CvBuildResult {
 }
 
 // ---------------------------------------------------------------------------
+// 8. /scan
+// ---------------------------------------------------------------------------
+export interface ScanCorner {
+  x: number;
+  y: number;
+}
+
+export type ScanFilterMode = 'bw' | 'color' | 'original';
+
+export interface ScanResult {
+  blob: Blob;
+  dataUrl: string;
+  fileName: string;
+  widthPx: number;
+  heightPx: number;
+  sizeBytes: number;
+}
+
+// ---------------------------------------------------------------------------
+// 9. /surat
+// ---------------------------------------------------------------------------
+export type SuratType = 'izin' | 'kuasa' | 'resign' | 'pernyataan' | 'lamaran';
+
+export interface SuratInputPayload {
+  suratType: SuratType;
+  namaPengirim: string;
+  jabatanPengirim?: string;
+  tujuanNama: string;
+  tujuanInstansi?: string;
+  kotaTanggal: string;
+  intiKeperluan: string;
+  butuhMeterai: boolean;
+}
+
+export interface SuratData {
+  judul: string;
+  kotaTanggal: string;
+  nomorSurat?: string;
+  lampiran?: string;
+  perihal: string;
+  tujuanNama: string;
+  tujuanInstansi?: string;
+  salamPembuka: string;
+  paragrafPembuka: string;
+  paragrafIsi: string[];
+  paragrafPenutup: string;
+  salamPenutup: string;
+  namaPenandatangan: string;
+  jabatanPenandatangan?: string;
+  butuhMeterai: boolean;
+}
+
+export interface SuratBuildResult {
+  pdfBlob: Blob;
+  pdfFileName: string;
+  docxBlob: Blob;
+  docxFileName: string;
+  data: SuratData;
+  reply?: string;
+}
+
+// ---------------------------------------------------------------------------
+// 10. /extract table
+// ---------------------------------------------------------------------------
+export interface TableData {
+  title: string;
+  headers: string[];
+  rows: string[][];
+  notes?: string;
+}
+
+export interface TableBuildResult {
+  data: TableData;
+  csvBlob: Blob;
+  csvFileName: string;
+  xlsxBlob: Blob;
+  xlsxFileName: string;
+  reply?: string;
+}
+
+// ---------------------------------------------------------------------------
+// 11. /pdf-kunci
+// ---------------------------------------------------------------------------
+export type PdfProtectAction = 'lock' | 'unlock';
+
+export interface PdfProtectResult {
+  blob: Blob;
+  fileName: string;
+  sizeBytes: number;
+  usedFallback?: boolean;
+  remoteJob?: {
+    jobId: string;
+    downloadUrl: string;
+    deleteUrl: string;
+    expiresAt: string;
+    ttlSeconds: number;
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Chat API
 // ---------------------------------------------------------------------------
 export interface ChatApiRequest {
-  mode: 'route' | 'cv';
+  mode: 'route' | 'cv' | 'surat' | 'table';
   message: string;
   locked_tool?: ToolId;
   cv_input?: CvInputPayload;
+  surat_input?: SuratInputPayload;
+  table_input?: { rawText: string; hint?: string };
   turnstile_token?: string;
 }
 
 export interface ChatApiResponse {
   reply: string;
   suggested_tool?: ToolId;
+  suggested_sub_mode?: PdfSubMode;
   cv_data?: CvStructuredData;
   review_notes?: CvReviewNotes;
+  surat_data?: SuratData;
+  table_data?: TableData;
   quota: QuotaSnapshot;
 }

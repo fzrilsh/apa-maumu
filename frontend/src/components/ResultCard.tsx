@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ToolCardMessage } from '../types/app';
+import type { ChainAction, ToolCardMessage } from '../types/app';
 import { triggerBlobDownload } from '../lib/objectUrls';
 import { MumuMascot } from './MumuMascot';
 
@@ -14,6 +14,7 @@ interface ResultCardProps {
   msg: ToolCardMessage;
   onDeleteNow: (msgId: string) => void;
   onRetry?: () => void;
+  onChainAction?: (action: ChainAction, msg: ToolCardMessage) => void;
   onAnnounce: (text: string) => void;
 }
 
@@ -21,6 +22,7 @@ export function ResultCard({
   msg,
   onDeleteNow,
   onRetry,
+  onChainAction,
   onAnnounce
 }: ResultCardProps) {
   const [copied, setCopied] = useState(false);
@@ -236,6 +238,30 @@ export function ResultCard({
             </svg>
           </button>
         </div>
+
+        {r.chainActions && r.chainActions.length > 0 && onChainAction && (
+          <div
+            className="pt-2.5 border-t flex flex-wrap items-center gap-2"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <span
+              className="text-xs font-medium shrink-0"
+              style={{ color: 'var(--ink-secondary)' }}
+            >
+              Lanjut ke:
+            </span>
+            {r.chainActions.map((act, idx) => (
+              <button
+                key={`${act.targetTool}-${act.pdfSubMode || ''}-${idx}`}
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => onChainAction(act, msg)}
+              >
+                {act.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     );
   }

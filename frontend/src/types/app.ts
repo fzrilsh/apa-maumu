@@ -1,6 +1,7 @@
 import type {
   CvBuildResult,
   PdfPageItem,
+  PdfSubMode,
   ToolId,
   WordFormatConfig
 } from './tools';
@@ -15,6 +16,12 @@ export interface AttachedFileItem {
   textSnippet?: string;
 }
 
+export interface ChainAction {
+  label: string;
+  targetTool: ToolId;
+  pdfSubMode?: PdfSubMode;
+}
+
 export interface ResultFileArtifact {
   fileName: string;
   meta: string;
@@ -26,6 +33,7 @@ export interface ResultFileArtifact {
   previewImageUrl?: string;
   svgPreview?: string;
   extractedText?: string;
+  chainActions?: ChainAction[];
   ttlSeconds: number;
   remoteJob?: {
     jobId: string;
@@ -37,6 +45,8 @@ export interface ToolCardMessage {
   id: string;
   role: 'tool';
   toolId: ToolId;
+  pdfSubMode?: PdfSubMode;
+  initialFile?: File;
   status: 'ready' | 'loading' | 'done' | 'error' | 'expired';
   loadingLabel: string;
   loadingPct?: number;

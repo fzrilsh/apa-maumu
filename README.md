@@ -35,10 +35,11 @@
 
 - [Why Apa Mau-mu](#why-apa-mau-mu)
 - [Built-In Tools](#built-in-tools)
-  - [Document and Writing Tools](#document-and-writing-tools)
+  - [Document and PDF Tools](#document-and-pdf-tools)
+  - [Writing and Application Tools](#writing-and-application-tools)
   - [Image, OCR, and Utility Tools](#image-ocr-and-utility-tools)
 - [Architecture](#architecture)
-- [Daily Quotas and Ephemeral Lifecycle](#daily-quotas-and-ephemeral-lifecycle)
+- [Global AI Capacity and Ephemeral Lifecycle](#global-ai-capacity-and-ephemeral-lifecycle)
 - [Security and Privacy](#security-and-privacy)
 - [Getting Started](#getting-started)
   - [Prerequisites](#prerequisites)
@@ -55,7 +56,7 @@
 ## Why Apa Mau-mu
 
 - **Single-Screen Slash-Command and Chat UX:** No nested tool menus or multi-page funnels. Type `/` or pick a tile to open an interactive tool card right inside the workspace.
-- **Browser-First Processing:** Merging images/PDFs, Word `.docx` XML formatting, portrait background removal, image compression, OCR, and QR generation run directly in the user's browser, keeping personal files off the server whenever possible.
+- **Browser-First Processing and Tool Chaining:** Merging/normalizing PDFs, 4-corner perspective document scanning, Word `.docx` XML formatting, portrait background removal, image/target-size compression, OCR + `.xlsx`/`.csv` table export, and QR generation run directly in the browser, with 1-click handoff (`Lanjut ke:`) between compatible tools.
 - **Zero Accounts and 1-Minute Ephemeral Cleanup:** No sign-up, no login walls, and no stored chat or file history. Client `ObjectURL` handles and server temporary jobs are automatically deleted after `01:00`.
 - **Lightweight Single-Container Footprint:** Runs as one non-root Go + static PWA container (`apamaumu-app`) bounded to a `512 MB` memory limit and `0.75` CPU.
 
@@ -63,28 +64,36 @@
 
 ## Built-In Tools
 
-### Document and Writing Tools
+### Document and PDF Tools
 
 | Command | Tool Name | Capabilities | Execution Engine |
 | --- | --- | --- | --- |
-| `/pdf` | Olah & Edit PDF | Merge photos, PDFs, blank pages, and Office files (`.docx`, `.pptx`, `.xlsx`); reorder, rotate, duplicate, extract page ranges, and annotate with text, signature, highlight, draw, shapes, whiteout, redact, or images. | Browser (`pdf-lib`, `pdfjs-dist`) + Server LibreOffice worker for Office files |
+| `/pdf` (`gabung`, `edit`, `kunci`) | Olah & Edit PDF | Three integrated sub-commands: `gabung` merges photos, PDFs, blank pages, and Office files (`.docx`, `.pptx`, `.xlsx`) with uniform A4 normalization on by default, reorder, rotate, duplicate, and range extraction; `edit` annotates with text (`1-72 pt`), signature, highlight, draw, shapes, whiteout, redact, or images; `kunci` encrypts or decrypts PDFs with AES-256 passwords. | Browser (`pdf-lib`, `pdfjs-dist`) + Server LibreOffice & `qpdf` workers |
+| `/scan` | Rapikan Foto Dokumen | Interactive 4-corner draggable perspective warp (`solveHomography`) with `Hitam-Putih Bersih`, `Warna Tajam`, and `Asli Diluruskan` filters plus chaining into `/pdf` or `/compress`. | Browser Canvas (`scanEngine`) |
 | `/word` | Rapikan Word | Reformat `.docx` documents (or plain text) with presets: Skripsi `4-4-3-3`, Makalah `3-3-3-3`, Surat Resmi F4/A4, Jurnal APA/IEEE, or Custom margins while preserving text, tables, and images. | Browser OpenXML (`jszip`, `docx`) |
+| `/berkas` | Paket Berkas Lamaran | Guided slot assembler (`Lamaran Kerja (HRD)` 5-slot or `Daftar Ulang / Beasiswa` 4-slot + custom slots) that normalizes pages to A4 and auto-compresses output under a chosen target (`1 MB`, `2 MB`, `5 MB`, or unlimited). | Browser (`pdfEngine`, `compressEngine`) + Server workers |
+
+### Writing and Application Tools
+
+| Command | Tool Name | Capabilities | Execution Engine |
+| --- | --- | --- | --- |
 | `/cv` | Bikin CV Kerja | Evaluate, curate, and rewrite CVs using Harvard + Google XYZ/STAR rules (filtering personal fluff, never fabricating metrics) into editable 1-column `.docx` files with Mumu review notes. | Gemini API proxy + Browser (`docx`, `pdfjs-dist`, `jszip`) |
-| `/compress` | Kecilin File | Compress JPG/PNG/WebP images in the browser or compress PDFs on the server across three quality profiles (`ringan`, `seimbang`, `maksimal`). | Browser Canvas (images) + Server Ghostscript worker (PDF) |
+| `/surat` | Bikin Surat Resmi | Generate formal Indonesian letters (`Izin`, `Kuasa`, `Resign`, `Pernyataan`, `Lamaran`) with optional Meterai / e-Meterai marker box and direct canvas signature into matching `.pdf` and `.docx` files, ready to chain into `/pdf edit` or `/pdf kunci`. | Gemini API proxy + Browser (`pdf-lib`, `docx`) |
 
 ### Image, OCR, and Utility Tools
 
 | Command | Tool Name | Capabilities | Execution Engine |
 | --- | --- | --- | --- |
 | `/pas-photo` | Pas Foto | Remove portrait background on-device and crop 300 DPI `3x4` or `4x6` print-ready photos on Red (`#DB1514`) or Blue (`#0090FF`) backgrounds. | Browser WASM (`@imgly/background-removal`) + Canvas |
-| `/extract` | Salin Teks Foto | Extract Indonesian and English text from photos, receipts, screenshots, or PDFs into copyable text and `.txt` download. | Browser WASM (`tesseract.js`, `ind+eng`) |
+| `/compress` | Kecilin File | Compress JPG/PNG/WebP images or PDFs across quality profiles (`ringan`, `seimbang`, `maksimal`) or target size limits (`targetMaxBytes` binary search + Ghostscript / raster fallback). | Browser Canvas / `pdfjs-dist` + Server Ghostscript worker |
+| `/extract` | Salin Teks Foto | Extract Indonesian and English text from photos, receipts, screenshots, or PDFs into copyable text, `.txt`, or structured `.xlsx` / `.csv` tables. | Browser WASM (`tesseract.js`, `ind+eng`) + Gemini API proxy + `jszip` |
 | `/qr` | Bikin QR Code | Generate sharp PNG and SVG QR codes for URLs, plain text, WhatsApp links, and WiFi credentials. | Browser (`qrcode`) |
 
 ---
 
 ## Architecture
 
-Apa Mau-mu runs as a single Docker container (`apamaumu-app`) that serves both the compiled React + Vite PWA bundle and the Go API/worker backend. Heavy document conversions (`.docx`/`.pptx`/`.xlsx` via LibreOffice headless and deep PDF compression via Ghostscript) are serialized behind a `concurrency = 1` semaphore channel (`30s` execution timeout, `15s` queue wait) inside a `100 MB` `tmpfs` mount at `/tmp/apamaumu`, purged every `10` seconds by a background reaper goroutine after the `60`-second TTL expires.
+Apa Mau-mu runs as a single Docker container (`apamaumu-app`) that serves both the compiled React + Vite PWA bundle and the Go API/worker backend. Heavy document conversions (`.docx`/`.pptx`/`.xlsx` via LibreOffice headless), deep PDF compression (Ghostscript), and AES-256 PDF lock/unlock (`qpdf`) are serialized behind a `concurrency = 1` semaphore channel (`30s` execution timeout, `15s` queue wait) inside a `100 MB` `tmpfs` mount at `/tmp/apamaumu`, purged every `10` seconds by a background reaper goroutine after the `60`-second TTL expires.
 
 ```mermaid
 flowchart LR
@@ -94,9 +103,9 @@ flowchart LR
 
   subgraph GoApp["apamaumu-app (512 MB RAM Limit)"]
     Static["Static SPA + PWA Server"]
-    Guard["Guard: CF-Connecting-IP + HMAC Cookie + Anti-VPN + Quota"]
+    Guard["Guard: CF-Connecting-IP + HMAC Cookie + Anti-VPN + Rate Limit"]
     AI["Gemini Proxy + 429 Circuit Breaker"]
-    Worker["Document Worker (Semaphore = 1): LibreOffice + Ghostscript"]
+    Worker["Document Worker (Semaphore = 1): LibreOffice + Ghostscript + qpdf"]
     Reaper["1-Min TTL File Reaper Goroutine (/tmp/apamaumu)"]
   end
 
@@ -107,25 +116,25 @@ flowchart LR
 
 ---
 
-## Daily Quotas and Ephemeral Lifecycle
+## Global AI Capacity and Ephemeral Lifecycle
 
-The `/cv` daily quota resets at `15:00 WIB` (`Asia/Jakarta`) and is tracked per identity (`CF-Connecting-IP` + signed `HttpOnly` `am_did` cookie) with a CGNAT-friendly `3x` soft IP aggregate guard.
+There are **zero per-user daily quotas** across all 10 tools (`file_bytes_max: 0`, `cv_max: 0`, `qr_max: 0`, `ai_max: 0`). Server document workers enforce a `25 MB` per-file upload safety cap, and temporary files expire automatically after `60 seconds`.
 
 | Category | Limit / Retention | Scope |
 | --- | --- | --- |
-| ATS CV generation | `2 / day` (resets `15:00 WIB`) | `/cv` (failed or out-of-scope calls do not burn quota) |
-| All other tools & AI chat | Unlimited daily user quota (`25 MB` max per server upload) | `/pdf`, `/word`, `/pas-photo`, `/compress`, `/extract`, `/qr`, and chat routing |
+| Per-user daily quota | Unlimited across all 10 tools (`25 MB` max per server upload) | `/pdf` (`gabung`, `edit`, `kunci`), `/scan`, `/word`, `/berkas`, `/cv`, `/surat`, `/pas-photo`, `/compress`, `/extract`, `/qr` |
+| Shared AI capacity | Global `429` circuit breaker only (resets `15:00 WIB`) | `/cv`, `/surat`, OCR-to-table (`/extract`), and free-text intent routing |
 | Temporary file TTL | `60 seconds` (`01:00` countdown) | Automatic `ObjectURL` revocation, server reaper purge, and instant `DELETE /api/files/{jobId}` |
 
 > [!NOTE]
-> When Google AI Studio returns `429 Resource Exhausted`, the persistent global circuit breaker activates in `system_circuit_state` and disables only `/cv` and free-text AI chat with `"Kuota pemakaian global sudah habis, kembali lagi {waktu}"`. All six deterministic tools (`/pdf`, `/word`, `/pas-photo`, `/compress`, `/extract`, `/qr`) remain available via `/` commands.
+> When Google AI Studio returns `429 Resource Exhausted`, the persistent global circuit breaker activates in `system_circuit_state` until `15:00 WIB` and disables only AI-backed features (`/cv`, `/surat`, OCR table structuring, and free-text routing) with `"Kuota pemakaian global sudah habis, kembali lagi {waktu}"`. All eight deterministic tools (`/pdf`, `/scan`, `/word`, `/berkas`, `/pas-photo`, `/compress`, `/extract` OCR, `/qr`) remain fully available via `/` commands.
 
 ---
 
 ## Security and Privacy
 
-- **1-Minute Ephemeral Deletion:** Server worker input files are removed immediately after processing, output folders under `/tmp/apamaumu/{job_id}` are deleted by a 10-second reaper goroutine after `60s`, download URLs require HMAC-SHA256 signatures, and client `ObjectURL` handles are revoked on expiry, reset, or page unload.
-- **LLM Scope Lock and Anti-Prompt-Injection:** Gemini calls use the `x-goog-api-key` header (never query strings), strict payload caps (`500` chars for `route`, `24,000` chars for `/cv`), mode-split deterministic injection pre-checks, `<untrusted_user_input>` / `<untrusted_cv_data>` XML delimiters, strict JSON `responseSchema`, `in_scope` gating, and deterministic canned refusals.
+- **1-Minute Ephemeral Deletion & Password Hygiene:** Server worker input files are removed immediately after processing, output folders under `/tmp/apamaumu/{job_id}` are deleted by a 10-second reaper goroutine after `60s`, download URLs require HMAC-SHA256 signatures, client `ObjectURL` handles are revoked on expiry, reset, or page unload, and `/api/worker/pdf-protect` passwords are passed directly to `qpdf` without shell interpolation or logging.
+- **LLM Scope Lock and Anti-Prompt-Injection:** Gemini calls use the `x-goog-api-key` header (never query strings), strict payload caps (`500` chars for `route`, `24,000` chars for `/cv`, `6,000` runes for `/surat`, `16,000` runes for `table`), mode-split deterministic injection pre-checks, `<untrusted_user_input>` / `<untrusted_cv_data>` / `<untrusted_surat_data>` / `<untrusted_table_data>` XML delimiters, strict JSON `responseSchema`, `in_scope` gating, and deterministic canned refusals.
 - **Anti-VPN, Rate Limiting, and Browser Headers:** Two-layer IP checks (`CF-IPCountry == "T1"` Tor block plus 24-hour cached IP reputation checks with Cloudflare Turnstile fail-safe), signed `HttpOnly` device cookies (`am_did`), per-IP burst rate limiting (`60 req/min` on `/api/*`, `8 req/min` on `/api/chat` and `/api/worker/*`), same-origin/CSRF checks on mutating endpoints, `Cache-Control: no-store` on `/api/*`, and strict `Content-Security-Policy` headers.
 
 See [SECURITY.md](./SECURITY.md) for the complete security policy and responsible disclosure instructions.
@@ -173,7 +182,7 @@ See [SECURITY.md](./SECURITY.md) for the complete security policy and responsibl
 | `APP_HMAC_SECRET` | `replace-with-64-char-random-hex-secret` | HMAC-SHA256 key signing `am_did` device cookies and temporary file URLs. |
 | `TRUST_CF_HEADERS` | `true` | Trust `CF-Connecting-IP` and `CF-IPCountry` headers behind Cloudflare Tunnel. |
 | `COOKIE_SECURE` | `true` | Set `Secure` attribute on `am_did` cookies in HTTPS production. |
-| `GEMINI_API_KEY` | `""` | Google AI Studio API key for `/cv` and free-text intent routing (optional for deterministic tools). |
+| `GEMINI_API_KEY` | `""` | Google AI Studio API key for `/cv`, `/surat`, OCR table structuring, and intent routing (optional for deterministic tools). |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model ID sent via `x-goog-api-key` header. |
 | `TURNSTILE_SITE_KEY` | `""` | Cloudflare Turnstile public site key for fail-safe anti-abuse challenges. |
 | `TURNSTILE_SECRET_KEY` | `""` | Cloudflare Turnstile server verification secret. |
@@ -213,7 +222,7 @@ See [SECURITY.md](./SECURITY.md) for the complete security policy and responsibl
 | Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4, `vite-plugin-pwa`, Web Share Target API |
 | Browser Tool Engines | `pdf-lib`, `pdfjs-dist`, `jszip`, `docx`, `@imgly/background-removal`, `tesseract.js`, `qrcode` |
 | Backend and Guard | Go 1.24, `chi/v5`, `pgx/v5`, HMAC-SHA256 `am_did` cookie, 2-layer Anti-VPN, Turnstile, Gemini REST API |
-| Document Workers | LibreOffice headless (`writer`, `calc`, `impress`), Ghostscript, `fonts-liberation`, `fonts-crosextra-carlito`, `fonts-crosextra-caladea` |
+| Document Workers | LibreOffice headless (`writer`, `calc`, `impress`), Ghostscript, `qpdf` (AES-256), `fonts-liberation`, `fonts-crosextra-carlito`, `fonts-crosextra-caladea` |
 | Storage and Edge | PostgreSQL 16 (`ip_reputation_cache`, `daily_quota_usage`, `system_circuit_state`), Cloudflare Tunnel |
 | CI/CD | GitHub Actions (`go test -race`, Vitest, Vite build, `linux/amd64` publish to GHCR) |
 

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 )
@@ -22,27 +21,24 @@ func TestMemoryStoreQuotaLimitsAndWIBReset(t *testing.T) {
 		t.Fatalf("expected NextResetWIB=%s, got %s", expectedNext1, next1)
 	}
 
-	// 1) File tools have no per-user daily quota (200 MB + 150 MB succeed)
-	res, err := st.AuthorizeAndConsumeQuota(ctx, date1, "id1", "ip1", QuotaRequest{Tool: "pdf", SizeBytes: 200 * 1024 * 1024}, day1)
-	if err != nil {
-		t.Fatalf("unexpected error on 200MB pdf: %v", err)
-	}
-	res, err = st.AuthorizeAndConsumeQuota(ctx, date1, "id1", "ip1", QuotaRequest{Tool: "compress", SizeBytes: 150 * 1024 * 1024}, day1)
-	if err != nil {
-		t.Fatalf("unexpected error on 150MB compress: %v", err)
-	}
-	if res.Status.FileBytesUsed != 350*1024*1024 || res.Status.FileBytesMax != 0 {
-		t.Fatalf("expected 350MB used and unlimited max (0), got %+v", res.Status)
-	}
-
-	// 2) /cv limit: 2x/day
-	for i := 1; i <= 2; i++ {
-		if _, err := st.AuthorizeAndConsumeQuota(ctx, date1, "id1", "ip1", QuotaRequest{Tool: "cv"}, day1); err != nil {
-			t.Fatalf("cv #%d should succeed: %v", i, err)
+	// 1) All 10 tools (including new scan, berkas, surat) have no per-user daily quota
+	for _, tool := range []string{"pdf", "scan", "word", "berkas", "surat", "pas-photo", "compress", "extract"} {
+		if _, err := st.AuthorizeAndConsumeQuota(ctx, date1, "id1", "ip1", QuotaRequest{Tool: tool, SizeBytes: 50 * 1024 * 1024}, day1); err != nil {
+			t.Fatalf("unexpected error on tool %s: %v", tool, err)
 		}
 	}
-	if _, err := st.AuthorizeAndConsumeQuota(ctx, date1, "id1", "ip1", QuotaRequest{Tool: "cv"}, day1); !errors.Is(err, ErrQuotaExceeded) {
-		t.Fatalf("3rd cv should fail with ErrQuotaExceeded, got %v", err)
+
+	// 2) /cv is also unlimited per user (10 consecutive calls succeed, CVMax == 0)
+	var lastCV QuotaResult
+	for i := 1; i <= 10; i++ {
+		var err error
+		lastCV, err = st.AuthorizeAndConsumeQuota(ctx, date1, "id1", "ip1", QuotaRequest{Tool: "cv"}, day1)
+		if err != nil {
+			t.Fatalf("cv #%d should succeed under unlimited per-user policy: %v", i, err)
+		}
+	}
+	if lastCV.Status.CVUsed != 10 || lastCV.Status.CVMax != 0 || lastCV.Status.FileBytesMax != 0 {
+		t.Fatalf("expected cv_used=10 and unlimited max (0), got %+v", lastCV.Status)
 	}
 
 	// 3) /qr has no per-user daily quota (25 calls succeed)
@@ -52,14 +48,14 @@ func TestMemoryStoreQuotaLimitsAndWIBReset(t *testing.T) {
 		}
 	}
 
-	// 4) AI route messages have no per-user daily quota (35 calls succeed)
+	// 4) AI route/surat/table messages have no per-user daily quota (35 calls succeed)
 	for i := 0; i < 35; i++ {
 		if _, err := st.AuthorizeAndConsumeQuota(ctx, date1, "id1", "ip1", QuotaRequest{AIAction: true}, day1); err != nil {
 			t.Fatalf("ai #%d should succeed: %v", i+1, err)
 		}
 	}
 
-	// 5) Rollover at 15:00:00 WIB resets /cv limit and advances NextResetWIB to next day 15:00 WIB
+	// 5) Rollover at 15:00:00 WIB starts a clean cycle date and advances NextResetWIB to next day 15:00 WIB
 	day2 := time.Date(2026, 12, 20, 15, 0, 0, 0, loc)
 	date2 := CurrentWIBDate(day2)
 	if date2 == date1 {
@@ -72,9 +68,9 @@ func TestMemoryStoreQuotaLimitsAndWIBReset(t *testing.T) {
 	}
 	res2, err := st.AuthorizeAndConsumeQuota(ctx, date2, "id1", "ip1", QuotaRequest{Tool: "cv"}, day2)
 	if err != nil {
-		t.Fatalf("cv at 15:00 WIB should reset and succeed: %v", err)
+		t.Fatalf("cv at 15:00 WIB should succeed: %v", err)
 	}
-	if res2.Status.CVUsed != 1 || res2.Status.CVMax != 2 || res2.Status.FileBytesUsed != 0 || res2.Status.AIUsed != 0 {
+	if res2.Status.CVUsed != 1 || res2.Status.CVMax != 0 || res2.Status.FileBytesUsed != 0 || res2.Status.AIUsed != 0 || res2.Status.QRMax != 0 || res2.Status.AIMax != 0 {
 		t.Fatalf("unexpected reset status: %+v", res2.Status)
 	}
 }
@@ -85,18 +81,17 @@ func TestMemoryStoreCGNATAndSoftIPGuard(t *testing.T) {
 	now := time.Now()
 	today := CurrentWIBDate(now)
 
-	// 3 separate devices on same CGNAT IP each get 2 CVs (soft limit = 3x * 2 = 6).
-	for i, dev := range []string{"devA", "devB", "devC"} {
-		for n := 1; n <= 2; n++ {
+	// Multiple CGNAT devices sharing one IP all succeed cleanly with no per-user cap.
+	for i, dev := range []string{"devA", "devB", "devC", "devD"} {
+		for n := 1; n <= 3; n++ {
 			if _, err := st.AuthorizeAndConsumeQuota(ctx, today, dev, "cgnat-ip", QuotaRequest{Tool: "cv"}, now); err != nil {
-				t.Fatalf("device %d (%s) cv #%d should succeed under CGNAT 3x soft guard: %v", i+1, dev, n, err)
+				t.Fatalf("device %d (%s) cv #%d should succeed: %v", i+1, dev, n, err)
 			}
 		}
 	}
-
-	// 4th device (7th CV on same IP) exceeds 3x soft IP aggregate guard.
-	if _, err := st.AuthorizeAndConsumeQuota(ctx, today, "devD", "cgnat-ip", QuotaRequest{Tool: "cv"}, now); !errors.Is(err, ErrQuotaExceeded) {
-		t.Fatalf("4th device (7th CV) on same IP should hit soft IP limit, got %v", err)
+	hasOther, err := st.HasIPActivityToday(ctx, today, "cgnat-ip", "devA")
+	if err != nil || !hasOther {
+		t.Fatalf("expected HasIPActivityToday=true for shared CGNAT IP, got hasOther=%v err=%v", hasOther, err)
 	}
 }
 
