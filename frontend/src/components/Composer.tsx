@@ -536,15 +536,13 @@ export function Composer({
           className="mt-2 text-center text-xs leading-relaxed"
           style={{ color: 'var(--ink-secondary)' }}
         >
-          Gratis tanpa login. File terhapus otomatis dalam{' '}
-          <span className="font-mono-tabular font-medium">1 menit</span> ·{' '}
           <button
             type="button"
             id="privacy-open-btn"
             onClick={onOpenPrivacy}
             aria-haspopup="dialog"
             className="underline underline-offset-2 font-medium cursor-pointer hover:opacity-80 transition-opacity"
-            style={{ color: 'var(--ink-primary)' }}
+            style={{ color: 'var(--ink-secondary)' }}
           >
             Status &amp; Privacy
           </button>

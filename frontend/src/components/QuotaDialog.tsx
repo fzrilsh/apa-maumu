@@ -71,7 +71,7 @@ export function QuotaDialog({ open, onClose }: QuotaDialogProps) {
               className="text-[0.8125rem] mt-0.5 leading-relaxed"
               style={{ color: 'var(--ink-secondary)' }}
             >
-              Semua alat bebas dipakai tanpa batas harian per pengguna.
+              Gratis tanpa login. File terhapus otomatis dalam 1 menit.
             </p>
           </div>
           <button
@@ -99,9 +99,16 @@ export function QuotaDialog({ open, onClose }: QuotaDialogProps) {
         <div className="text-xs leading-relaxed space-y-2" style={{ color: 'var(--ink-secondary)' }}>
           <p>
             <strong style={{ color: 'var(--ink-primary)' }}>
+              Bebas pakai:
+            </strong>{' '}
+            Semua alat bisa dipakai langsung tanpa akun dan tanpa batas harian
+            per pengguna.
+          </p>
+          <p>
+            <strong style={{ color: 'var(--ink-primary)' }}>
               Hapus otomatis 1 menit:
             </strong>{' '}
-            Semua file yang kamu kirim atau unduh langsung terhapus dalam 1
+            File yang kamu kirim atau unduh langsung terhapus otomatis dalam 1
             menit.
           </p>
           <p>
@@ -110,6 +117,7 @@ export function QuotaDialog({ open, onClose }: QuotaDialogProps) {
             alat di sini.
           </p>
           <p>
+            <strong style={{ color: 'var(--ink-primary)' }}>Fitur AI:</strong>{' '}
             Fitur AI (/cv, /surat, Tabel) hanya berhenti sementara sampai jam
             15.00 WIB jika kapasitas pemakaian global lagi penuh.
           </p>
